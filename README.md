@@ -21,10 +21,12 @@ Local visual labels are `sample_frames` in `src/class_quality/visual/frames.py`.
 
 Hard scores are `score_hard` in `src/class_quality/scoring/hard.py`. Homework phrases count anywhere. Homework single words count only in the close, the longer of the two windows described in the schema. Visual points come from the schema bands for how many signals are a majority. The function does not score soft dimensions, call a model, or assign a class.
 
-Soft scores are `score_soft` in `src/class_quality/scoring/soft.py`. One local call scores every soft dimension. The prompt is the schema instruction, each `prompt_guidance`, the full transcript, and the visual facts. It is not shortened. Temperature is 0. The response must be JSON. A 0–5 score is mapped through that dimension's `scoring_map`. Evidence must be a quote from the transcript or a visual fact. A class name from the model is ignored. The local model is llama.cpp via `SOFT_MODEL_PATH` (`llama-cpp-python`, optional `SOFT_MODEL_N_CTX`). If the prompt does not fit that context, the run fails. No hosted API. The page does not call this yet.
+Soft scores are `score_soft` in `src/class_quality/scoring/soft.py`. One local call scores every soft dimension. The prompt is the schema instruction, each `prompt_guidance`, the full transcript, and the visual facts. It is not shortened. The judge is `soft_judge` in `scoring_schema.json`: Ollama tag `qwen3.6:35b` at `http://127.0.0.1:11434`, temperature 0, thinking off. If the packet does not fit the model's context, the run fails. No hosted API. The page does not call this yet.
+
+The class is `aggregate` in `src/class_quality/scoring/aggregate.py`. It adds the dimension points, rounds half-up to the schema's decimal places, then applies `class_thresholds` in order. If the cutoff is Excellent and `face_visible` is below `visual_majority_threshold`, the class is capped at the schema's face ceiling and the evidence says so. No frames is not a face majority. A class name from the model is not an input. The page does not call this yet.
 
 ```bash
-PYTHONPATH=src python -m unittest tests.test_transcribe tests.test_frames tests.test_hard tests.test_soft
+PYTHONPATH=src python -m unittest tests.test_transcribe tests.test_frames tests.test_hard tests.test_soft tests.test_aggregate
 ```
 
 Do not commit recordings, transcripts, or `.env` files. The app does not publish a public Gradio link.
@@ -40,4 +42,4 @@ Do not commit recordings, transcripts, or `.env` files. The app does not publish
 
 ## Status
 
-TICKET-001 is the Gradio skeleton. TICKET-002 adds local audio extraction and a timestamped transcript. TICKET-003 adds local frame sampling and visual labels. TICKET-004 scores homework and visual production from the schema. TICKET-005 scores the soft dimensions with one local judge call. The class cutoff and the labelled-recording ranking gate are not implemented.
+TICKET-001 is the Gradio skeleton. TICKET-002 adds local audio extraction and a timestamped transcript. TICKET-003 adds local frame sampling and visual labels. TICKET-004 scores homework and visual production from the schema. TICKET-005 scores the soft dimensions with one local judge call. TICKET-006 adds the rounded total, the class cutoff, and the face-majority ceiling. The labelled-recording ranking gate is not implemented.
