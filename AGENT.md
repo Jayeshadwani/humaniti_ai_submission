@@ -16,12 +16,19 @@ If this file and another document disagree about a number, `scoring_schema.json`
 
 Do:
 
-- Keep the ranking Excellent > Good > Average > Poor. A higher class must receive a strictly higher total.
+- Keep the ranking on the labelled recordings: the final class Excellent must outrank Good, then Average, then Poor. A high total can still be capped at Good when the face is not a majority. Do not remove that ceiling to force score order.
 - Treat `scoring_schema.json` as the only source of weights, keywords, the 60% visual majority, the frame interval, soft prompt text, score maps, and class cutoffs.
 - Cite a quote, a timestamp, or a visual fact for every observation.
 - Leave recordings, secrets, and `.env` out of git. Do not weaken `.gitignore`.
-- Transcribe and sample frames locally. Send the model an evidence packet only, never the raw video, and only through a service the organiser allows.
-- Fail the run when the file, the audio, or the model call fails. Do not invent a class.
+- Transcribe and sample frames locally. Label frames locally. Run the soft judge locally. No hosted API.
+- Send the judge the full transcript plus the visual facts. If it does not fit, fail the run. Do not drop the ending.
+- Round the total half-up to two decimals before cutoffs. If `face_visible` is under the schema majority, cap the class at Good even when the total says Excellent.
+- The class comes only from the cutoff plus that ceiling. Ignore a class name returned by the model.
+- Reject a soft response whose evidence quote is not in the transcript or the visual notes.
+- Sample frames uniformly across the whole class, not from the opening only.
+- Phrases in `homework_phrases_anywhere` count at any time. Words in `homework_single_words_in_close_only` count only in the close: the longer of the final 20% and the final 3 minutes.
+- Do not put the written feedback sheet, its teacher names, or an expected grade in the prompt or in code.
+- Do not tune the schema from that sheet. Before submit, the labelled recordings must rank Excellent above Good above Average above Poor. A failed order blocks submission. Propose a schema change. Do not apply it.
 
 Do not:
 
@@ -42,12 +49,12 @@ Do:
 - Put scoring rules in `src/class_quality/scoring/`. `app.py` calls the pipeline and displays the payload. It does not score.
 - Load every number from `scoring_schema.json`. Refuse to start if the weights do not sum to 100 or a class key is missing.
 - Make hard scoring a pure function: points plus an evidence string, no network.
-- Use one LLM call for all soft dimensions, temperature 0, JSON only. Reject a response that omits a dimension, adds one, or scores outside 0–5.
+- Use one local LLM call for all soft dimensions, temperature 0, JSON only. Pass the full transcript. Reject a response that omits a dimension, adds one, scores outside 0–5, or cites evidence that is not in the packet.
 - Map a 0–5 score through that dimension's `scoring_map`. Do not rescale.
-- Apply cutoffs in order: Excellent ≥ 80, else Good ≥ 65, else Average ≥ 45, else Poor.
+- Apply cutoffs in order after two-decimal half-up rounding: Excellent ≥ 80, else Good ≥ 65, else Average ≥ 45, else Poor. Then apply the face-majority ceiling from the schema.
 - Add the tests named in [RULES.md](RULES.md) for the ticket you touch: homework yes/no, "show" is not "hw", visual bands 3/2/1/0, inclusive 60%, and the class boundaries at 80, 65, 45, and just below each.
 - Stop at the ticket boundary. Do not start the next ticket inside the same change.
-- If calibration wants a different weight or cutoff, write the proposal. Do not edit the schema.
+- If the labelled recordings do not rank correctly, stop and write a proposal. Do not edit the schema. Do not treat the feedback sheet as labels.
 
 Do not:
 
@@ -72,7 +79,8 @@ Do:
 - Reject an explanation that does not name a quote, timestamp, or visual fact.
 - Reject a result produced after a swallowed model error.
 - Reject a commit that contains a recording, a secret, or a hardcoded weight.
-- Report pass or fail per criterion. Quote the criterion you failed.
+- Report pass or fail per criterion in a short report. Do not tick the boxes in `tickets/`.
+- Fail the submission if the labelled recordings do not rank Excellent above Good above Average above Poor.
 
 Do not:
 
