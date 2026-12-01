@@ -13,25 +13,34 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Open the local URL that Gradio prints. Upload a video or paste a URL, then press Process. The page shows `Assessment will appear here`. It does not score.
+Open the local URL that Gradio prints. Upload a class recording and press Process. The page transcribes it, labels frames, scores, and shows the class with one evidence bullet per dimension. A pasted URL is not downloaded. The page does not open a public link.
 
-Local transcription is `extract_audio` and `transcribe` in `src/class_quality/audio/transcribe.py`. It needs `ffmpeg` on `PATH`. Whisper runs on this machine (`faster-whisper`, model `base`, or `WHISPER_MODEL` to choose another size). Weights may download once. Audio is not sent to a hosted API. The page does not call these functions yet.
+Local transcription is `extract_audio` and `transcribe` in `src/class_quality/audio/transcribe.py`. It needs `ffmpeg` on `PATH`. Whisper runs on this machine (`faster-whisper`, model `base`, or `WHISPER_MODEL` to choose another size). Weights may download once. Audio is not sent to a hosted API.
 
-Local visual labels are `sample_frames` in `src/class_quality/visual/frames.py`. Frames are taken on `frame_sampling_interval_seconds` from `scoring_schema.json`, across the whole file. A signal is a majority when its rate is at least `visual_majority_threshold` from that file. Face labels use OpenCV YuNet (`face_detection_yunet_2023mar.onnx`) on CPU. Lighting is the face-box luminance. Background is border uniformity. No hosted vision API. The page does not call this yet.
+Local visual labels are `sample_frames` in `src/class_quality/visual/frames.py`. Frames are taken on `frame_sampling_interval_seconds` from `scoring_schema.json`, across the whole file. A signal is a majority when its rate is at least `visual_majority_threshold` from that file. Face labels use OpenCV YuNet (`face_detection_yunet_2023mar.onnx`) on CPU. Lighting is the face-box luminance. Background is border uniformity. No hosted vision API.
 
 Hard scores are `score_hard` in `src/class_quality/scoring/hard.py`. Homework phrases count anywhere. Homework single words count only in the close, the longer of the two windows described in the schema. Visual points come from the schema bands for how many signals are a majority. The function does not score soft dimensions, call a model, or assign a class.
 
-Soft scores are `score_soft` in `src/class_quality/scoring/soft.py`. One local call scores every soft dimension. The prompt is the schema instruction, each `prompt_guidance`, the full transcript, and the visual facts. It is not shortened. The judge is `soft_judge` in `scoring_schema.json`: Ollama tag `qwen3.6:35b` at `http://127.0.0.1:11434`, temperature 0, thinking off. If the packet does not fit the model's context, the run fails. No hosted API. The page does not call this yet.
+Soft scores are `score_soft` in `src/class_quality/scoring/soft.py`. One local call scores every soft dimension. The prompt is the schema instruction, each `prompt_guidance`, the full transcript, and the visual facts. It is not shortened. The judge is `soft_judge` in `scoring_schema.json`: Ollama tag `qwen3.6:35b` at `http://127.0.0.1:11434`, temperature 0, thinking off. If the packet does not fit the model's context, the run fails. No hosted API. Pull that tag with Ollama before you press Process. If it is not running, the page shows the error and does not invent a class.
 
-The class is `aggregate` in `src/class_quality/scoring/aggregate.py`. It adds the dimension points, rounds half-up to the schema's decimal places, then applies `class_thresholds` in order. If the cutoff is Excellent and `face_visible` is below `visual_majority_threshold`, the class is capped at the schema's face ceiling and the evidence says so. No frames is not a face majority. A class name from the model is not an input. The page does not call this yet.
+The class is `aggregate` in `src/class_quality/scoring/aggregate.py`. It adds the dimension points, rounds half-up to the schema's decimal places, then applies `class_thresholds` in order. If the cutoff is Excellent and `face_visible` is below `visual_majority_threshold`, the class is capped at the schema's face ceiling and the evidence says so. No frames is not a face majority. A class name from the model is not an input.
 
-The user-facing packet is `package_output` in `src/class_quality/output.py`. It copies the class, the total, and the dimension scores from aggregation. Each dimension gets one evidence bullet taken from the hard-rule sentence or the soft judgment. A generic observation such as "good interaction" is not kept. The page does not call this yet.
+The user-facing packet is `package_output` in `src/class_quality/output.py`. `run` in `src/class_quality/pipeline.py` is what the page calls. Each dimension gets one evidence bullet taken from the hard-rule sentence or the soft judgment. A generic observation such as "good interaction" is not kept. While the pipeline runs, the page shows progress from transcription through packaging.
 
 ```bash
-PYTHONPATH=src python -m unittest tests.test_transcribe tests.test_frames tests.test_hard tests.test_soft tests.test_aggregate tests.test_output
+PYTHONPATH=src python -m unittest tests.test_transcribe tests.test_frames tests.test_hard tests.test_soft tests.test_aggregate tests.test_output tests.test_pipeline
 ```
 
 Do not commit recordings, transcripts, or `.env` files. The app does not publish a public Gradio link.
+
+## Deploy
+
+`app.py` plus `requirements.txt` is a Gradio app, which is the layout a Hugging Face Space (`sdk: gradio`) or a similar host runs with `python app.py`. `packages.txt` installs `ffmpeg` on a Space.
+
+- Do not put API keys, tokens, or `.env` in the repo. None are required.
+- The soft judge stays on `http://127.0.0.1:11434`. Do not point it at a hosted model. A machine without that local Ollama model shows an error instead of a class.
+- Recordings are processed on the machine that runs the app. `share` stays off unless you set a host yourself. The default bind is `127.0.0.1`. A Space can set `GRADIO_SERVER_NAME`.
+- A missing file, a video with no audio, or a model failure is shown on the page. The app does not substitute Average.
 
 ## Read in this order
 
@@ -44,4 +53,4 @@ Do not commit recordings, transcripts, or `.env` files. The app does not publish
 
 ## Status
 
-TICKET-001 is the Gradio skeleton. TICKET-002 adds local audio extraction and a timestamped transcript. TICKET-003 adds local frame sampling and visual labels. TICKET-004 scores homework and visual production from the schema. TICKET-005 scores the soft dimensions with one local judge call. TICKET-006 adds the rounded total, the class cutoff, and the face-majority ceiling. TICKET-007 packages one evidence bullet per dimension. The Gradio page still does not run the pipeline, and the labelled-recording ranking gate is not implemented.
+TICKET-001 is the Gradio skeleton. TICKET-002 adds local audio extraction and a timestamped transcript. TICKET-003 adds local frame sampling and visual labels. TICKET-004 scores homework and visual production from the schema. TICKET-005 scores the soft dimensions with one local judge call. TICKET-006 adds the rounded total, the class cutoff, and the face-majority ceiling. TICKET-007 packages one evidence bullet per dimension. TICKET-008 runs that pipeline from the upload page. The labelled-recording ranking gate is not implemented.
