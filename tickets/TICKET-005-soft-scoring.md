@@ -9,8 +9,9 @@
 Implement LLM-based scoring for all soft dimensions (structure, individual_interaction, rapport_energy, engagement_breadth, supporting_materials).
 
 ## Acceptance Criteria
-- [ ] Single local model call. No hosted API.
-- [ ] The call receives the full transcript. If it does not fit, the run fails. Do not truncate.
+- [ ] Single local call to Qwen3.6-35B-A3B, Ollama tag `qwen3.6:35b`, at `http://127.0.0.1:11434`. No hosted API. No substitute model.
+- [ ] Thinking mode is off.
+- [ ] The call receives the full transcript. Do not use the Ollama default context of 2048 tokens. If the packet does not fit, the run fails. Do not truncate.
 - [ ] Returns 0–5 scores plus evidence for each soft dimension
 - [ ] Prompt uses the `prompt_guidance` from the schema and does not include an expected class or the feedback sheet
 - [ ] Temperature = 0, strict JSON output
@@ -19,4 +20,5 @@ Implement LLM-based scoring for all soft dimensions (structure, individual_inter
 
 ## Notes
 - Evidence packet = full transcript + visual summary
+- The model id is `soft_judge` in `scoring_schema.json`. Do not hardcode a different one.
 - Do not tell the model which class you expect

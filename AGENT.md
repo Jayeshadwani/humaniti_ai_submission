@@ -49,7 +49,8 @@ Do:
 - Put scoring rules in `src/class_quality/scoring/`. `app.py` calls the pipeline and displays the payload. It does not score.
 - Load every number from `scoring_schema.json`. Refuse to start if the weights do not sum to 100 or a class key is missing.
 - Make hard scoring a pure function: points plus an evidence string, no network.
-- Use one local LLM call for all soft dimensions, temperature 0, JSON only. Pass the full transcript. Reject a response that omits a dimension, adds one, scores outside 0–5, or cites evidence that is not in the packet.
+- The soft judge is only the model in `scoring_schema.json` `soft_judge`: Qwen3.6-35B-A3B, Ollama tag `qwen3.6:35b`, thinking off. Do not substitute another model or a hosted API.
+- Use one call to that model for all soft dimensions, temperature 0, JSON only. Pass the full transcript. Do not use the Ollama default context of 2048 tokens. If the packet does not fit, fail the run. Do not truncate. Reject a response that omits a dimension, adds one, scores outside 0–5, or cites evidence that is not in the packet.
 - Map a 0–5 score through that dimension's `scoring_map`. Do not rescale.
 - Apply cutoffs in order after two-decimal half-up rounding: Excellent ≥ 80, else Good ≥ 65, else Average ≥ 45, else Poor. Then apply the face-majority ceiling from the schema.
 - You may add tests next to your change. They are not the acceptance gate.

@@ -93,6 +93,16 @@
     "homework_single_words_in_close_only": ["homework", "hw", "assignment"],
     "close_window": "the longer of the final 20 percent of the timeline and the final 180 seconds"
   },
+  "soft_judge": {
+    "model": "Qwen/Qwen3.6-35B-A3B",
+    "ollama_tag": "qwen3.6:35b",
+    "runtime": "local_ollama",
+    "endpoint": "http://127.0.0.1:11434",
+    "temperature": 0,
+    "thinking": false,
+    "context": "full_transcript_or_fail",
+    "note": "The only soft-judge model. Thinking mode is off. Do not use the Ollama default context of 2048 tokens. If the packet does not fit, fail the run. Do not truncate. No hosted API and no substitute model."
+  },
   "llm_soft_scoring_instruction": "Score each soft dimension strictly from 0-5 based only on the full transcript and the visual facts in the evidence packet. Do not inflate. Every evidence string must be a quote from that packet or a timestamp in the recording. Output must be parseable JSON. Use a local model only.",
   "output_schema": {
     "class": "excellent | good | average | poor",
