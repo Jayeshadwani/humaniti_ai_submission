@@ -17,6 +17,6 @@ No application code has been written. Pick up from the top.
 | TICKET-006 | Score aggregation and class mapping | P0 | Ready | 004, 005 |
 | TICKET-007 | Evidence packaging and final output | P1 | Ready | 006 |
 | TICKET-008 | End-to-end app and hosted demo | P1 | Ready | 007 |
-| TICKET-009 | Calibration on sample recordings | P2 | Blocked | 008 and the sample set |
+| TICKET-009 | Labelled-set ranking gate | P0 for submission | Blocked on the sample set | 008 |
 
-002 and 003 may run in parallel after 001. Any schema change during 009 comes back to the PM before it is edited.
+002 and 003 may run in parallel after 001. Do not submit unless TICKET-009 passes. Do not calibrate from the feedback sheet. Any schema change comes back to the PM before it is edited.

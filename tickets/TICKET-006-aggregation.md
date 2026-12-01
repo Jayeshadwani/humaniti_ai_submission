@@ -9,12 +9,12 @@
 Combine hard + soft scores, compute total (0–100), and map to class using thresholds in the schema.
 
 ## Acceptance Criteria
-- [ ] Sum all dimension scores
-- [ ] Apply `class_thresholds` from schema (Excellent ≥80, Good ≥65, etc.)
-- [ ] Enforce ordinal ranking (Excellent > Good > Average > Poor)
-- [ ] Return full breakdown: total_score, class, dimension_scores
-- [ ] Pure function, easy to unit test
+- [ ] Round the total half-up to two decimals, then apply `class_thresholds`
+- [ ] If `face_visible` is below `visual_majority_threshold`, cap Excellent at Good and record that in the evidence
+- [ ] The class is this result, not a label from the model
+- [ ] Enforce ordinal ranking (Excellent > Good > Average > Poor) when the face ceiling does not apply
+- [ ] Return full breakdown: total_score, class, dimension_scores, and whether the ceiling applied
 
 ## Notes
-- Thresholds must be read from schema — no hardcoding
-- If total falls on boundary, follow the min values defined
+- Thresholds, rounding, and the face ceiling are read from the schema
+- A total of 80.00 with face majority is Excellent. 79.99 is Good. A total of 90 with face below majority is Good.

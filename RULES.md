@@ -13,9 +13,9 @@ These bind the developer. The PM does not write application code. The tester doe
 
 ## Ranking
 
-On every accepted change, a stronger class must score strictly above a weaker one: Excellent > Good > Average > Poor.
+On the labelled recordings, the final classes must rank Excellent above Good, Good above Average, and Average above Poor. That order is a submit gate.
 
-The cutoffs in the schema are how that is enforced. Do not add a second, hidden mapping in the UI.
+A high total is still capped at Good when the face is not a majority. Do not remove the ceiling to make totals line up. Do not add a second, hidden mapping in the UI.
 
 ## Schema
 
@@ -34,8 +34,8 @@ The judge may only use the evidence packet. It must not be told the expected cla
 - Recordings of children are confidential.
 - Do not commit video or audio. The gitignore already blocks common media extensions. Do not weaken it.
 - Do not put recordings in a public repo, a public demo, or a public log.
-- Do not send the raw video to a model. Local transcript and local frames first.
-- Soft scoring and vision labels may use only a service the organiser has allowed.
+- Do not send the raw video to a model. Transcription, frame labels, and the soft judge all run locally. No hosted API.
+- Send the judge the full transcript. If it does not fit, fail the run. Do not drop the ending.
 - No API keys, tokens, or `.env` files in git.
 
 There is already a public repo, `Jayeshadwani/ai-powered-class-quality-evaluator`. Do not push recordings or this challenge's media there.
@@ -44,16 +44,19 @@ There is already a public repo, `Jayeshadwani/ai-powered-class-quality-evaluator
 
 - Python 3.11.
 - UI is Gradio unless the PM agrees otherwise. Streamlit is the only alternative.
-- Whisper and frame extraction run locally.
-- One LLM call for all soft dimensions together, temperature 0, JSON only.
+- Whisper, frame labels, and the soft judge run locally. One soft call, temperature 0, JSON only, full transcript.
+- Round the total half-up to two decimals, then apply cutoffs. If the face is not a majority, cap Excellent at Good.
+- The displayed class comes only from that calculation.
+- Reject a soft evidence quote that is not in the transcript or the visual notes.
 - Hard scoring functions take data in and return points plus an evidence string. No network inside them.
-- Tests must cover homework yes and no, the word-boundary case so "show" is not "hw", visual bands 3/2/1/0, the inclusive 60% threshold, and the four class boundaries at 80, 65, 45, and just below each.
+- Tests must cover phrase-anywhere homework, single-word homework only in the close, "show" is not "hw", visual bands 3/2/1/0, the inclusive 60% threshold, the class boundaries at 80, 65, 45, and just below each, and a total of at least 80 capped at Good when the face is not a majority.
+- Do not calibrate from the feedback sheet. Do not submit unless the labelled recordings rank Excellent above Good above Average above Poor.
 - A ticket is done only when its acceptance criteria in `tickets/` are true and the ranking rule still holds.
 - No secrets in the README, the UI, or exception messages.
 
 ## Change control
 
-Changing a weight, a cutoff, a keyword, or a dimension requires a PM update to `scoring_schema.json` first, then the developer follows that file. Calibration (TICKET-009) proposes the change. It does not apply it quietly.
+Changing a weight, a cutoff, a keyword, or a dimension requires a PM edit to `scoring_schema.json`. TICKET-009 may propose the change. It does not apply it. The feedback sheet is not a reason to change the schema.
 
 ## Not allowed
 
