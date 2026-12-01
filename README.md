@@ -13,7 +13,13 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Open the local URL that Gradio prints. Upload a video or paste a URL, then press Process. The app shows `Assessment will appear here`. It does not score, transcribe, or sample frames.
+Open the local URL that Gradio prints. Upload a video or paste a URL, then press Process. The page shows `Assessment will appear here`. It does not score or sample frames.
+
+Local transcription is `extract_audio` and `transcribe` in `src/class_quality/audio/transcribe.py`. It needs `ffmpeg` on `PATH`. Whisper runs on this machine (`faster-whisper`, model `base`, or `WHISPER_MODEL` to choose another size). Weights may download once. Audio is not sent to a hosted API. The page does not call these functions yet.
+
+```bash
+PYTHONPATH=src python -m unittest tests.test_transcribe
+```
 
 Do not commit recordings, transcripts, or `.env` files. The app does not publish a public Gradio link.
 
@@ -28,4 +34,4 @@ Do not commit recordings, transcripts, or `.env` files. The app does not publish
 
 ## Status
 
-TICKET-001 is the Gradio skeleton only. Transcription, visual labels, scoring, and the labelled-recording ranking gate are not implemented.
+TICKET-001 is the Gradio skeleton. TICKET-002 adds local audio extraction and a timestamped transcript. Visual labels, scoring, and the labelled-recording ranking gate are not implemented.
