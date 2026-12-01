@@ -1,0 +1,22 @@
+name: acceptance
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  acceptance:
+    name: acceptance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r requirements.txt
+      - name: Run tester acceptance tests
+        run: |
+          if ! find tests/acceptance -name 'test_*.py' | grep -q .; then
+            echo "tests/acceptance has no tests"
+            exit 1
+          fi
+          PYTHONPATH=src python -m unittest discover -s tests/acceptance -v
