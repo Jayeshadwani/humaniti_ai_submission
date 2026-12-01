@@ -6,11 +6,12 @@ This repository is the product contract. Application code is not written yet. Th
 
 ## Read in this order
 
-1. [RULES.md](RULES.md) — what the developer, tester, and PM may and may not do
-2. [ARCHITECTURE.md](ARCHITECTURE.md) — flow, modules, contracts
-3. [scoring_schema.json](scoring_schema.json) — every weight, keyword, and cutoff
-4. [PROJECT_BOARD.md](PROJECT_BOARD.md) — pickup order
-5. `tickets/` — acceptance criteria for each slice
+1. [AGENT.md](AGENT.md) — what the developer agent and the tester agent may and may not do
+2. [RULES.md](RULES.md) — product rules
+3. [ARCHITECTURE.md](ARCHITECTURE.md) — flow, modules, contracts
+4. [scoring_schema.json](scoring_schema.json) — every weight, keyword, and cutoff
+5. [PROJECT_BOARD.md](PROJECT_BOARD.md) — pickup order
+6. `tickets/` — acceptance criteria for each slice
 
 ## Status
 
