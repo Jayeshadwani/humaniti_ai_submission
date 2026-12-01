@@ -1,0 +1,162 @@
+{
+  "version": "1.0",
+  "description": "Hybrid scoring for 8x8 class quality: hard rules for factual signals + LLM judgment for soft teaching signals. Final class enforces Excellent > Good > Average > Poor.",
+  "total_scale": 100,
+  "dimensions": [
+    {
+      "id": "homework",
+      "name": "Homework Assigned",
+      "type": "hard",
+      "weight": 12,
+      "measurement": "binary",
+      "rule": "True if transcript contains clear assignment of homework/tasks for next class (near end or explicitly stated). False otherwise.",
+      "scoring": {
+        "true": 12,
+        "false": 0
+      }
+    },
+    {
+      "id": "visual_production",
+      "name": "Visual Production Quality",
+      "type": "hard",
+      "weight": 15,
+      "measurement": "percentage_thresholds",
+      "sub_signals": [
+        {
+          "id": "background_clean",
+          "description": "Consistent clean 8x8-style background present",
+          "threshold": "majority_frames (>= 60%)"
+        },
+        {
+          "id": "face_visible",
+          "description": "Teacher face clearly visible and camera on",
+          "threshold": "majority_frames (>= 60%)"
+        },
+        {
+          "id": "lighting_adequate",
+          "description": "Face reasonably well-lit (not dark/silhouette)",
+          "threshold": "majority_frames (>= 60%)"
+        }
+      ],
+      "scoring": {
+        "all_three_majority": 15,
+        "two_majority": 10,
+        "one_majority": 5,
+        "none": 0
+      },
+      "notes": "Computed from sampled frames via vision model. Majority = >=60% of sampled frames."
+    },
+    {
+      "id": "structure",
+      "name": "Class Structure (Intro & Conclusion)",
+      "type": "soft",
+      "weight": 15,
+      "measurement": "llm_score_0_to_5",
+      "prompt_guidance": "Evaluate quality of opening (rapport-building intro, welcoming students, setting context) and closing (summary, next steps, warm ending). High score requires both present and well-executed. Low score if jumped straight into content or abrupt end.",
+      "scoring_map": {
+        "5": 15,
+        "4": 12,
+        "3": 9,
+        "2": 6,
+        "1": 3,
+        "0": 0
+      }
+    },
+    {
+      "id": "individual_interaction",
+      "name": "Individual Interaction Quality",
+      "type": "soft",
+      "weight": 22,
+      "measurement": "llm_score_0_to_5",
+      "prompt_guidance": "Assess how well the teacher interacts one-to-one: calling students by name, asking individual questions, waiting for answers, involving multiple students. High score = frequent, genuine individual engagement. Low score = mostly monologue or generic 'anyone?' questions.",
+      "scoring_map": {
+        "5": 22,
+        "4": 17.6,
+        "3": 13.2,
+        "2": 8.8,
+        "1": 4.4,
+        "0": 0
+      }
+    },
+    {
+      "id": "rapport_energy",
+      "name": "Rapport, Pleasantness & Energy",
+      "type": "soft",
+      "weight": 20,
+      "measurement": "llm_score_0_to_5",
+      "prompt_guidance": "Evaluate warmth, encouragement, energetic delivery, and overall pleasantness suitable for children. High score = positive, engaging, supportive tone throughout. Low score = flat, rushed, or impersonal delivery.",
+      "scoring_map": {
+        "5": 20,
+        "4": 16,
+        "3": 12,
+        "2": 8,
+        "1": 4,
+        "0": 0
+      }
+    },
+    {
+      "id": "engagement_breadth",
+      "name": "Engagement Breadth",
+      "type": "soft",
+      "weight": 10,
+      "measurement": "llm_score_0_to_5",
+      "prompt_guidance": "Did the teacher make an effort to include different students rather than focusing on only 1-2? Consider variety of names/questions across the class.",
+      "scoring_map": {
+        "5": 10,
+        "4": 8,
+        "3": 6,
+        "2": 4,
+        "1": 2,
+        "0": 0
+      }
+    },
+    {
+      "id": "supporting_materials",
+      "name": "Supporting Materials Usage",
+      "type": "soft",
+      "weight": 6,
+      "measurement": "llm_score_0_to_5",
+      "prompt_guidance": "Were topic-related videos, screen shares, or other materials used effectively to support learning? Score higher for relevant, well-integrated use.",
+      "scoring_map": {
+        "5": 6,
+        "4": 4.8,
+        "3": 3.6,
+        "2": 2.4,
+        "1": 1.2,
+        "0": 0
+      }
+    }
+  ],
+  "class_thresholds": {
+    "excellent": { "min": 80, "description": "Strong across interaction, rapport, structure, and production" },
+    "good": { "min": 65, "max": 79.99, "description": "Solid overall with minor gaps" },
+    "average": { "min": 45, "max": 64.99, "description": "Basic delivery with noticeable weaknesses" },
+    "poor": { "max": 44.99, "description": "Significant gaps in interaction, energy, or production" }
+  },
+  "hard_signal_computation": {
+    "visual_majority_threshold": 0.60,
+    "frame_sampling_interval_seconds": 30,
+    "homework_keywords_context": ["homework", "hw", "assignment", "task for next", "practice at home", "complete this"]
+  },
+  "llm_soft_scoring_instruction": "Score each soft dimension strictly from 0-5 based only on the evidence packet. Do not inflate. Provide brief evidence quote or observation for each score. Output must be parseable JSON.",
+  "output_schema": {
+    "class": "excellent | good | average | poor",
+    "total_score": "number (0-100)",
+    "dimension_scores": {
+      "homework": "number",
+      "visual_production": "number",
+      "structure": "number",
+      "individual_interaction": "number",
+      "rapport_energy": "number",
+      "engagement_breadth": "number",
+      "supporting_materials": "number"
+    },
+    "evidence": [
+      {
+        "dimension": "string",
+        "observation": "string",
+        "evidence": "string (timestamp, quote, or visual fact)"
+      }
+    ]
+  }
+}
