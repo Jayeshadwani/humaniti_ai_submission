@@ -52,7 +52,8 @@ Do:
 - Use one local LLM call for all soft dimensions, temperature 0, JSON only. Pass the full transcript. Reject a response that omits a dimension, adds one, scores outside 0–5, or cites evidence that is not in the packet.
 - Map a 0–5 score through that dimension's `scoring_map`. Do not rescale.
 - Apply cutoffs in order after two-decimal half-up rounding: Excellent ≥ 80, else Good ≥ 65, else Average ≥ 45, else Poor. Then apply the face-majority ceiling from the schema.
-- Add the tests named in [RULES.md](RULES.md) for the ticket you touch: homework yes/no, "show" is not "hw", visual bands 3/2/1/0, inclusive 60%, and the class boundaries at 80, 65, 45, and just below each.
+- You may add tests next to your change. They are not the acceptance gate.
+- The tester owns `tests/acceptance/` for the ticket. Do not edit that directory. Do not delete or weaken a test there to make your change pass.
 - Stop at the ticket boundary. Do not start the next ticket inside the same change.
 - If the labelled recordings do not rank correctly, stop and write a proposal. Do not edit the schema. Do not treat the feedback sheet as labels.
 
@@ -68,28 +69,31 @@ Do not:
 
 ## Tester agent
 
-You check the developer's change against the ticket and the ranking. You do not implement the feature.
+You write the acceptance tests for the open pull request. You do not write or edit the implementation.
 
 Do:
 
-- Read the ticket's acceptance criteria and test only those, plus the ranking rule.
-- Run the scoring tests. A green suite is necessary, not sufficient.
-- Check class boundaries with totals at 80, 79.99, 65, 64.99, 45, and 44.99.
-- Check that Excellent outranks Good, Good outranks Average, and Average outranks Poor on the same rubric.
+- Read the ticket's acceptance criteria and encode those, plus the ranking rule, as tests.
+- Add tests only under `tests/acceptance/`, named for the ticket, for example `tests/acceptance/test_ticket_004.py`.
+- Where the ticket touches scoring, cover phrase-anywhere homework, a single word only in the close, "show" is not "hw", visual bands 3/2/1/0, the inclusive 60% threshold, totals 80, 79.99, 65, 64.99, 45, and 44.99, and a total of at least 80 capped at Good when the face is under 60%.
+- Run your tests and the developer's tests. A green suite is necessary, not sufficient.
+- If a test fails, comment on the PR with the failing assertion and the criterion it maps to.
 - Reject an explanation that does not name a quote, timestamp, or visual fact.
 - Reject a result produced after a swallowed model error.
 - Reject a commit that contains a recording, a secret, or a hardcoded weight.
-- Report pass or fail per criterion in a short report. Do not tick the boxes in `tickets/`.
+- Report pass or fail per criterion. Do not tick the boxes in `tickets/`.
 - Fail the submission if the labelled recordings do not rank Excellent above Good above Average above Poor.
+
+Open a pull request with the tests, or push them onto the ticket branch if the developer has allowed that. Do not push to `main`.
 
 Do not:
 
+- Edit `src/`, `app.py`, `scoring_schema.json`, or the developer's tests.
 - Change production code to make a test pass.
-- Loosen a test, skip a test, or lower a cutoff so the sample set "looks right".
-- Edit `scoring_schema.json`.
+- Loosen a test, skip a test, or lower a cutoff so the sample set looks right.
 - Accept a ticket because the UI rendered.
 - Re-label a known sample to match the model's output.
 
 ## Done
 
-A ticket is done only when every acceptance box in `tickets/` is true and the ranking still holds. The tester reports that. The developer does not close their own ticket.
+A ticket is done only when the tester's acceptance tests pass, every acceptance box in `tickets/` is met, and the ranking still holds. The tester reports that. The developer does not close their own ticket.
