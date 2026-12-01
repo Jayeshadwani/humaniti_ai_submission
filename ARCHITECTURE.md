@@ -8,11 +8,12 @@ This document is the design. It is not an implementation. The developer writes t
 
 Hybrid scoring.
 
-- Hard signals are facts a program can check: homework was assigned or not; background, face, and lighting are each present on at least 60% of sampled frames.
-- Soft signals are teaching quality and need a model: structure, individual interaction, rapport and energy, how many children were included, supporting materials.
-- One weighted total, then fixed cutoffs. Excellent must come out above Good, Good above Average, Average above Poor.
+- Hard signals are facts a program can check. Homework is yes or no, under the phrase and close-window rules in the schema. Background, face, and lighting each count only when present on at least 60% of frames sampled uniformly across the whole class.
+- Soft signals are teaching quality and need a local model: structure, individual interaction, rapport and energy, how many children were included, supporting materials.
+- One weighted total, rounded half-up to two decimals, then fixed cutoffs. If the face is not a majority, the result cannot be Excellent and is capped at Good.
+- On the labelled recordings, the final classes must rank Excellent above Good, above Average, above Poor. That order is a submit gate. The written feedback sheet is not ground truth.
 
-No custom model training. No production platform. A small Gradio (or Streamlit) app is enough.
+No custom model training. No production platform. A small Gradio (or Streamlit) app is enough. No hosted model API.
 
 ## Flow
 
@@ -20,26 +21,24 @@ No custom model training. No production platform. A small Gradio (or Streamlit) 
 flowchart LR
   video[Recording upload or link]
   audio[Local transcript with timestamps]
-  frames[Local frame sample]
-  vision[Visual labels per frame]
+  frames[Uniform local frame sample]
+  vision[Local visual labels per frame]
   hard[Hard score from schema]
-  packet[Evidence packet]
-  judge[One LLM call for soft scores]
-  total[Weighted total and class]
+  judge[One local model call on the full transcript]
+  total[Rounded total, cutoff, face ceiling]
   out[Class plus specific observations]
 
   video --> audio
   video --> frames --> vision
   audio --> hard
   vision --> hard
-  audio --> packet
-  vision --> packet
-  packet --> judge
+  audio --> judge
+  vision --> judge
   hard --> total
   judge --> total --> out
 ```
 
-Audio extraction, transcription, and frame grabs stay on the machine that runs the app. Only the evidence packet — transcript excerpts and visual facts, not the raw video — may go to a model, and only to a service the organiser allows.
+Audio extraction, transcription, frame grabs, visual labels, and the soft judge all stay on the machine that runs the app. The judge receives the full transcript plus the visual facts. If that does not fit in the local model, fail the run. Do not drop the ending.
 
 ## Modules the developer must create
 
@@ -52,10 +51,10 @@ src/class_quality/
   schema.py                    Load scoring_schema.json. Refuse to start if weights do not sum to 100.
   pipeline.py                  Orchestrates the stages below. Returns the output contract.
   audio/transcribe.py          Video to timestamped transcript. Local Whisper.
-  visual/frames.py             Sample frames, then label background, face, lighting.
+  visual/frames.py             Sample frames uniformly, then label background, face, lighting locally.
   scoring/hard.py              Homework and visual production only.
-  scoring/soft.py              Build the judge prompt, call the model once, parse 0–5 scores.
-  scoring/aggregate.py         Sum points and apply class cutoffs.
+  scoring/soft.py              Build the judge prompt, call a local model once, parse 0–5 scores.
+  scoring/aggregate.py         Round, apply cutoffs, then the face ceiling.
 tickets/                       Already written. Do not renumber.
 scoring_schema.json            Already written. Source of truth for every number.
 ```
@@ -63,10 +62,10 @@ scoring_schema.json            Already written. Source of truth for every number
 | Module | Owns | Must not |
 |--------|------|----------|
 | `audio/transcribe.py` | Audio extract, timestamped text | Score anything, call a vision model |
-| `visual/frames.py` | Frame times, three yes/no labels per frame, majority rates | Decide the class |
-| `scoring/hard.py` | Homework points, visual points, the sentence of evidence for each | Call an LLM, read weights from anywhere but the schema |
-| `scoring/soft.py` | One prompt, one response, five integer scores plus a quote each | Override a hard score, see the raw video |
-| `scoring/aggregate.py` | Total and class id | Re-interpret the transcript |
+| `visual/frames.py` | Frame times across the whole class, three yes/no labels per frame, majority rates | Decide the class, call a hosted API |
+| `scoring/hard.py` | Homework points, visual points, the sentence of evidence for each | Call a model, read weights from anywhere but the schema |
+| `scoring/soft.py` | One local prompt, one response, five integer scores plus a quote each | Override a hard score, see the raw video, drop the end of the transcript |
+| `scoring/aggregate.py` | Rounded total, class id, face ceiling | Re-interpret the transcript, trust a class name from the model |
 | `pipeline.py` | Order of stages, final payload | Hide a failure by inventing a score |
 | `app.py` | Upload, progress, showing the payload | Duplicate rules |
 
@@ -74,51 +73,53 @@ scoring_schema.json            Already written. Source of truth for every number
 
 Transcript segment: start seconds, end seconds, text.
 
-Frame signal: timestamp seconds, and three booleans — background clean, face visible, lighting adequate.
+Frame signal: timestamp seconds, and three booleans — background clean, face visible, lighting adequate. Frames are taken on the schema interval across the whole timeline, not from the opening only.
 
-Soft judgment, one per soft dimension: dimension id, integer 0–5, one-sentence observation, evidence string taken from the packet (quote or timestamp).
+Soft judgment, one per soft dimension: dimension id, integer 0–5, one-sentence observation, evidence string. The evidence must be a quote from the transcript or a visual fact from the frame step. If it is not, reject the response.
 
-Evidence packet sent to the model: short transcript excerpts (opening, questions, close), the visual majority line, and nothing else. Not the video file.
-
-Model response: JSON only, one object per soft dimension, no extra dimensions. If a dimension is missing or a score is outside 0–5, the run fails. It does not guess.
+The judge sees the full transcript and the visual summary. It does not see an expected class, the feedback sheet, or teacher names from that sheet.
 
 Final payload:
 
-- `class`: Excellent, Good, Average, or Poor
-- `total_score`: 0–100
+- `class`: Excellent, Good, Average, or Poor, after cutoff and ceiling
+- `total_score`: 0–100, half-up to two decimals, before the ceiling changes the label
 - `dimension_scores`: one number per dimension id in the schema
+- `ceiling_applied`: true when Excellent was capped at Good because the face was not a majority
 - `evidence`: at least one item per dimension, each with dimension, observation, and a concrete quote, timestamp, or visual fact
 
 ## Scoring policy
 
-Locked in `scoring_schema.json`. Summary, so the design can be read without opening it:
+Locked in `scoring_schema.json`.
 
 | Id | Kind | Rule | Weight |
 |----|------|------|--------|
-| homework | hard | Yes if a schema keyword appears as a whole word or phrase. No otherwise. | 12 or 0 |
-| visual_production | hard | Three signals. A signal counts only if it is true on at least 60% of sampled frames. 3 signals = 15, 2 = 10, 1 = 5, 0 = 0. No frames = 0. | up to 15 |
+| homework | hard | A phrase in `homework_phrases_anywhere` counts at any time. A word in `homework_single_words_in_close_only` counts only in the close: the longer of the final 20% and the final 3 minutes. | 12 or 0 |
+| visual_production | hard | Three signals. A signal counts only if it is true on at least 60% of frames sampled uniformly across the whole class. 3 = 15, 2 = 10, 1 = 5, 0 = 0. No frames = 0. | up to 15 |
 | structure | soft | Quality of opening and closing. 0–5, mapped by the schema. | up to 15 |
 | individual_interaction | soft | Named, one-to-one questions. | up to 22 |
 | rapport_energy | soft | Warmth and energy suitable for children. | up to 20 |
 | engagement_breadth | soft | More than one or two children included. | up to 10 |
 | supporting_materials | soft | Topic video or screen share used on purpose. | up to 6 |
 
-Cutoffs, applied in this order: Excellent if total ≥ 80, else Good if ≥ 65, else Average if ≥ 45, else Poor.
+Cutoffs, applied to the total after rounding half-up to two decimals: Excellent if total ≥ 80, else Good if ≥ 65, else Average if ≥ 45, else Poor.
+
+Then the ceiling: if `face_visible` is below the majority threshold, the result cannot be Excellent. Cap it at Good, and say so in the evidence. No frames is not a majority.
+
+The class shown to the user is this result. It is never a label the model returned.
 
 Soft maps are the `scoring_map` on each dimension. A 5 takes the full weight. The developer does not rescale.
 
-Sample interval for frames is 30 seconds, from the schema. The 60% majority is inclusive.
-
 ## What failure looks like
 
-- No audio track, unreadable file, or model timeout: show the error. Do not return a class.
-- Empty transcript: homework is 0, soft call still receives the visual facts, and the observation says the transcript was empty.
-- Model adds a dimension or omits one: reject the response. Do not fill the gap with a 3.
+- No audio track, unreadable file, or local model failure: show the error. Do not return a class.
+- Transcript longer than the local model accepts: show that error. Do not score on a truncated transcript.
+- Empty transcript: homework is 0, and the observation says the transcript was empty.
+- Model adds a dimension, omits one, or cites text that was not in the transcript: reject the response. Do not fill the gap with a 3.
 
 ## Out of scope
 
-Training or fine-tuning. A database. Accounts. A leaderboard. Publishing recordings. A second rubric in code “for convenience”.
+Training or fine-tuning. A hosted vision or chat API. A database. Accounts. Using the feedback sheet as labels. Publishing recordings. A second rubric in code.
 
 ## Build order
 
-Tickets 001 through 009, in that order. 002 and 003 may proceed in parallel after 001. 009 waits until a recording can be run end to end, and any threshold change comes back to the PM before it is edited in the schema.
+Tickets 001 through 008 in that order. 002 and 003 may proceed in parallel after 001. TICKET-009 is required before submission and waits on the labelled recordings. Any schema change is proposed there and applied only by the PM.
