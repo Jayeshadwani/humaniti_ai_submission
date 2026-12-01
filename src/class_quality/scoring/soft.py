@@ -1,23 +1,27 @@
-"""One local judge call for every soft dimension. No hosted API.
+"""One local judge call for every soft dimension.
 
-The prompt is the schema instruction, each dimension's ``prompt_guidance``, the
-full transcript, and the visual facts. Nothing is truncated. A response that
-omits a dimension, adds one, scores outside that dimension's ``scoring_map``,
-or cites evidence that is not in the transcript or the visual facts is rejected.
-A class name in the response is ignored.
+The judge is only ``soft_judge`` in ``scoring_schema.json``: the local Ollama
+model, its endpoint, temperature 0, and thinking off. The prompt is the schema
+instruction, each dimension's ``prompt_guidance``, the full transcript, and
+the visual facts. Nothing is truncated. If the packet does not fit the model's
+context, the run fails. A response that omits a dimension, adds one, scores
+outside that dimension's ``scoring_map``, or cites evidence that is not in the
+transcript or the visual facts is rejected. A class name in the response is
+ignored.
 """
 
 from __future__ import annotations
 
 import json
-import os
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
 from class_quality.schema import SchemaError, load_schema, validate_schema
 
-_MAX_OUTPUT_TOKENS = 1024
-_TEMPLATE_MARGIN = 32
-_MODEL = None
-_MODEL_KEY: tuple[str, int] | None = None
+# Room for the chat template and the JSON answer. This is not the context window.
+_OUTPUT_RESERVE = 4096
+_OLLAMA_DEFAULT_CONTEXT = 2048
 
 
 class SoftScoreError(Exception):
@@ -39,10 +43,11 @@ def score_soft(
     loaded = _schema(schema)
     prompt = build_prompt(segments, frames, loaded)
     judge = local_complete if complete is None else complete
+    temperature = loaded["soft_judge"]["temperature"]
     limit = getattr(judge, "max_prompt_chars", None)
     if limit is not None and len(prompt) > int(limit):
         raise SoftScoreError("Prompt does not fit")
-    raw = judge(prompt, 0)
+    raw = judge(prompt, temperature)
     return _judgments(raw, segments, visual_facts(frames, loaded), loaded)
 
 
@@ -97,23 +102,36 @@ def visual_facts(frames: list[dict] | dict, schema: dict) -> str:
 
 
 def local_complete(prompt: str, temperature: float) -> str:
-    """Run the prompt on a local llama.cpp model. Raises if it does not fit."""
-    if temperature != 0:
-        raise SoftScoreError("Soft judge temperature must be 0")
-    model = _llama()
-    tokens = model.tokenize(prompt.encode("utf-8"), add_bos=True)
-    if len(tokens) + _MAX_OUTPUT_TOKENS + _TEMPLATE_MARGIN > model.n_ctx():
+    """Send the full prompt to the schema's local Ollama model. One chat call."""
+    judge = _soft_judge(load_schema())
+    if float(temperature) != float(judge["temperature"]):
+        raise SoftScoreError("Soft judge temperature must match the schema")
+    endpoint = _endpoint(judge)
+    tag = str(judge["ollama_tag"])
+    info = _post(f"{endpoint}/api/show", {"model": tag})
+    context = _model_context(info)
+    if len(prompt.encode("utf-8")) + _OUTPUT_RESERVE > context:
         raise SoftScoreError("Prompt does not fit")
-    result = model.create_chat_completion(
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0,
-        max_tokens=_MAX_OUTPUT_TOKENS,
-        response_format={"type": "json_object"},
+    result = _post(
+        f"{endpoint}/api/chat",
+        {
+            "model": tag,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": False,
+            "format": "json",
+            "think": judge["thinking"],
+            "options": {
+                "temperature": judge["temperature"],
+                "num_ctx": context,
+            },
+        },
     )
-    try:
-        return str(result["choices"][0]["message"]["content"])
-    except (KeyError, IndexError, TypeError) as exc:
-        raise SoftScoreError("Local soft judge returned no JSON") from exc
+    _reject_truncated(result, prompt)
+    message = result.get("message") if isinstance(result, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, str) or not content.strip():
+        raise SoftScoreError("Local soft judge returned no JSON")
+    return content
 
 
 def _schema(schema: dict | None) -> dict:
@@ -131,7 +149,27 @@ def _schema(schema: dict | None) -> dict:
             raise SchemaError("Soft prompt guidance is missing")
     if "llm_soft_scoring_instruction" not in loaded:
         raise SchemaError("Soft scoring instruction is missing")
+    _soft_judge(loaded)
     return loaded
+
+
+def _soft_judge(schema: dict) -> dict:
+    judge = schema.get("soft_judge")
+    if not isinstance(judge, dict):
+        raise SchemaError("Soft judge is missing")
+    for key in ("model", "ollama_tag", "endpoint", "temperature", "thinking"):
+        if key not in judge:
+            raise SchemaError("Soft judge is missing")
+    if judge.get("runtime") != "local_ollama":
+        raise SchemaError("Soft judge must be local")
+    if judge.get("thinking") is not False:
+        raise SchemaError("Soft judge thinking must be off")
+    try:
+        if float(judge["temperature"]) != 0:
+            raise SchemaError("Soft judge temperature must be 0")
+    except (TypeError, ValueError) as exc:
+        raise SchemaError("Soft judge temperature must be 0") from exc
+    return judge
 
 
 def _soft_dimensions(schema: dict) -> list[dict]:
@@ -222,29 +260,68 @@ def _number(value) -> float | int:
     return number
 
 
+def _endpoint(judge: dict) -> str:
+    endpoint = str(judge["endpoint"]).rstrip("/")
+    parsed = urlparse(endpoint)
+    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"}:
+        raise SoftScoreError("Soft judge endpoint is not local")
+    if parsed.username or parsed.password or (parsed.path not in {"", "/"}):
+        raise SoftScoreError("Soft judge endpoint is not local")
+    return endpoint
+
+
+def _model_context(info: dict) -> int:
+    """Architecture context from the local model. Never the 2048 default."""
+    model_info = info.get("model_info") if isinstance(info, dict) else None
+    if not isinstance(model_info, dict):
+        raise SoftScoreError("Prompt does not fit")
+    lengths: list[int] = []
+    for key, value in model_info.items():
+        if not str(key).endswith("context_length"):
+            continue
+        try:
+            lengths.append(int(value))
+        except (TypeError, ValueError):
+            continue
+    if not lengths:
+        raise SoftScoreError("Prompt does not fit")
+    limit = max(lengths)
+    if limit <= _OLLAMA_DEFAULT_CONTEXT:
+        raise SoftScoreError("Prompt does not fit")
+    return limit
+
+
+def _reject_truncated(result: dict, prompt: str) -> None:
+    evaluated = result.get("prompt_eval_count") if isinstance(result, dict) else None
+    if isinstance(evaluated, int) and len(prompt) > _OLLAMA_DEFAULT_CONTEXT * 4 and evaluated <= _OLLAMA_DEFAULT_CONTEXT:
+        raise SoftScoreError("Prompt does not fit")
+
+
+def _post(url: str, payload: dict) -> dict:
+    request = Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=600) as response:
+            body = response.read().decode("utf-8")
+    except HTTPError as exc:
+        raise SoftScoreError("Local soft judge failed") from exc
+    except URLError as exc:
+        raise SoftScoreError("Local soft judge is not available") from exc
+    try:
+        parsed = json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise SoftScoreError("Local soft judge returned no JSON") from exc
+    if not isinstance(parsed, dict):
+        raise SoftScoreError("Local soft judge returned no JSON")
+    return parsed
+
+
 def _time(value: float) -> str:
     number = float(value)
     if number.is_integer():
         return str(int(number))
     return str(number)
-
-
-def _llama():
-    global _MODEL, _MODEL_KEY
-    path = os.environ.get("SOFT_MODEL_PATH")
-    if not path:
-        raise SoftScoreError("Local soft model is not configured")
-    n_ctx = int(os.environ.get("SOFT_MODEL_N_CTX", "0") or "0")
-    key = (path, n_ctx)
-    if _MODEL is not None and _MODEL_KEY == key:
-        return _MODEL
-    try:
-        from llama_cpp import Llama
-    except ImportError as exc:
-        raise SoftScoreError("Local soft model is not installed") from exc
-    kwargs = {"model_path": path, "verbose": False}
-    if n_ctx > 0:
-        kwargs["n_ctx"] = n_ctx
-    _MODEL = Llama(**kwargs)
-    _MODEL_KEY = key
-    return _MODEL
