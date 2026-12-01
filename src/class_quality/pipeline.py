@@ -38,8 +38,9 @@ def run(video_path: str, progress=None) -> dict:
         audio_path = extract_audio(str(source))
         segments = transcribe(audio_path)
     finally:
-        if audio_path:
-            Path(audio_path).unlink(missing_ok=True)
+        extracted = Path(audio_path) if audio_path else None
+        if extracted is not None and extracted != source:
+            extracted.unlink(missing_ok=True)
     _step(progress, 0.4, "Sampling frames across the class")
     visual = sample_frames(str(source))
     _step(progress, 0.6, "Scoring homework and visual production")

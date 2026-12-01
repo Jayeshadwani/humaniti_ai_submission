@@ -85,6 +85,28 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("Transcribing the full recording", [item[1] for item in steps])
         self.assertIn("Assessment ready", [item[1] for item in steps])
 
+    def test_progress_does_not_delete_the_upload(self) -> None:
+        steps = []
+
+        def progress(fraction, desc=None, message=None):
+            steps.append((fraction, desc or message))
+
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as handle:
+            with (
+                patch("class_quality.pipeline.extract_audio", return_value=handle.name),
+                patch("class_quality.pipeline.transcribe", return_value=[]),
+                patch("class_quality.pipeline.sample_frames", return_value={"duration_seconds": 1, "frames": []}),
+                patch("class_quality.pipeline.score_hard", return_value={}),
+                patch("class_quality.pipeline.hard_evidence", return_value={}),
+                patch("class_quality.pipeline.score_soft", return_value=[]),
+                patch("class_quality.pipeline.aggregate", return_value={"class": "poor"}),
+                patch("class_quality.pipeline.package_output", return_value=_payload()),
+            ):
+                run(handle.name, progress=progress)
+            self.assertTrue(Path(handle.name).exists())
+        self.assertIn("Transcribing the full recording", [item[1] for item in steps])
+        self.assertIn("Assessment ready", [item[1] for item in steps])
+
     def test_missing_file_and_missing_audio_do_not_invent_a_class(self) -> None:
         with self.assertRaises(PipelineError):
             run("/tmp/does-not-exist-class-recording.mp4")
