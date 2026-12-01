@@ -2,7 +2,20 @@
 
 Assess one 8x8 class recording as Excellent, Good, Average, or Poor, with specific evidence. Excellent must rank above Good, Good above Average, Average above Poor.
 
-This repository is the product contract. Application code is not written yet. The developer implements the tickets.
+## Run
+
+Requires Python 3.11.
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python app.py
+```
+
+Open the local URL that Gradio prints. Upload a video or paste a URL, then press Process. The app shows `Assessment will appear here`. It does not score, transcribe, or sample frames.
+
+Do not commit recordings, transcripts, or `.env` files. The app does not publish a public Gradio link.
 
 ## Read in this order
 
@@ -15,4 +28,4 @@ This repository is the product contract. Application code is not written yet. Th
 
 ## Status
 
-Design only. No `src/`, no UI, no tests. Start at TICKET-001.
+TICKET-001 is the Gradio skeleton only. Transcription, visual labels, scoring, and the labelled-recording ranking gate are not implemented.
