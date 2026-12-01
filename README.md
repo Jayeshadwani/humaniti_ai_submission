@@ -25,8 +25,10 @@ Soft scores are `score_soft` in `src/class_quality/scoring/soft.py`. One local c
 
 The class is `aggregate` in `src/class_quality/scoring/aggregate.py`. It adds the dimension points, rounds half-up to the schema's decimal places, then applies `class_thresholds` in order. If the cutoff is Excellent and `face_visible` is below `visual_majority_threshold`, the class is capped at the schema's face ceiling and the evidence says so. No frames is not a face majority. A class name from the model is not an input. The page does not call this yet.
 
+The user-facing packet is `package_output` in `src/class_quality/output.py`. It copies the class, the total, and the dimension scores from aggregation. Each dimension gets one evidence bullet taken from the hard-rule sentence or the soft judgment. A generic observation such as "good interaction" is not kept. The page does not call this yet.
+
 ```bash
-PYTHONPATH=src python -m unittest tests.test_transcribe tests.test_frames tests.test_hard tests.test_soft tests.test_aggregate
+PYTHONPATH=src python -m unittest tests.test_transcribe tests.test_frames tests.test_hard tests.test_soft tests.test_aggregate tests.test_output
 ```
 
 Do not commit recordings, transcripts, or `.env` files. The app does not publish a public Gradio link.
@@ -42,4 +44,4 @@ Do not commit recordings, transcripts, or `.env` files. The app does not publish
 
 ## Status
 
-TICKET-001 is the Gradio skeleton. TICKET-002 adds local audio extraction and a timestamped transcript. TICKET-003 adds local frame sampling and visual labels. TICKET-004 scores homework and visual production from the schema. TICKET-005 scores the soft dimensions with one local judge call. TICKET-006 adds the rounded total, the class cutoff, and the face-majority ceiling. The labelled-recording ranking gate is not implemented.
+TICKET-001 is the Gradio skeleton. TICKET-002 adds local audio extraction and a timestamped transcript. TICKET-003 adds local frame sampling and visual labels. TICKET-004 scores homework and visual production from the schema. TICKET-005 scores the soft dimensions with one local judge call. TICKET-006 adds the rounded total, the class cutoff, and the face-majority ceiling. TICKET-007 packages one evidence bullet per dimension. The Gradio page still does not run the pipeline, and the labelled-recording ranking gate is not implemented.
