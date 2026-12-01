@@ -13,12 +13,14 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Open the local URL that Gradio prints. Upload a video or paste a URL, then press Process. The page shows `Assessment will appear here`. It does not score or sample frames.
+Open the local URL that Gradio prints. Upload a video or paste a URL, then press Process. The page shows `Assessment will appear here`. It does not score.
 
 Local transcription is `extract_audio` and `transcribe` in `src/class_quality/audio/transcribe.py`. It needs `ffmpeg` on `PATH`. Whisper runs on this machine (`faster-whisper`, model `base`, or `WHISPER_MODEL` to choose another size). Weights may download once. Audio is not sent to a hosted API. The page does not call these functions yet.
 
+Local visual labels are `sample_frames` in `src/class_quality/visual/frames.py`. Frames are taken on `frame_sampling_interval_seconds` from `scoring_schema.json`, across the whole file. A signal is a majority when its rate is at least `visual_majority_threshold` from that file. Face labels use OpenCV YuNet (`face_detection_yunet_2023mar.onnx`) on CPU. Lighting is the face-box luminance. Background is border uniformity. No hosted vision API. The page does not call this yet, and it does not assign points.
+
 ```bash
-PYTHONPATH=src python -m unittest tests.test_transcribe
+PYTHONPATH=src python -m unittest tests.test_transcribe tests.test_frames
 ```
 
 Do not commit recordings, transcripts, or `.env` files. The app does not publish a public Gradio link.
@@ -34,4 +36,4 @@ Do not commit recordings, transcripts, or `.env` files. The app does not publish
 
 ## Status
 
-TICKET-001 is the Gradio skeleton. TICKET-002 adds local audio extraction and a timestamped transcript. Visual labels, scoring, and the labelled-recording ranking gate are not implemented.
+TICKET-001 is the Gradio skeleton. TICKET-002 adds local audio extraction and a timestamped transcript. TICKET-003 adds local frame sampling and visual labels. Scoring and the labelled-recording ranking gate are not implemented.
