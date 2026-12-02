@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -183,6 +184,143 @@ class SoftJudgeTest(unittest.TestCase):
             wrapped,
             complete=self._complete(_reply(self.schema, "That is the ending.")),
         )
+
+
+class OpenAIRequestTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.schema = load_schema()
+        self.segments = [
+            _segment(0, 3, "Hello class, welcome."),
+            _segment(90, 95, "That is the ending."),
+        ]
+        self.frames = _frames()
+
+    def _response(self, text: str, *, reasoning: str = "hidden chain") -> str:
+        return json.dumps(
+            {
+                "status": "completed",
+                "output": [
+                    {"type": "reasoning", "summary": [reasoning]},
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": text}],
+                    },
+                ],
+            }
+        )
+
+    def test_one_responses_call_without_sampling_fields(self) -> None:
+        from unittest.mock import patch
+
+        captured = {}
+
+        class _Body:
+            def __init__(self, raw: str) -> None:
+                self._raw = raw.encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args) -> bool:
+                return False
+
+        def fake_urlopen(request, timeout=None):
+            captured["url"] = request.full_url
+            captured["timeout"] = timeout
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            captured["calls"] = captured.get("calls", 0) + 1
+            header = {key.lower(): value for key, value in request.header_items()}
+            captured["authorization"] = header.get("authorization")
+            return _Body(self._response(_reply(self.schema, "That is the ending.")))
+
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test-secret"}, clear=False):
+            with patch("class_quality.scoring.soft.urlopen", fake_urlopen):
+                result = score_soft(self.segments, self.frames)
+        body = captured["body"]
+        self.assertEqual(captured["calls"], 1)
+        self.assertEqual(captured["url"], "https://api.openai.com/v1/responses")
+        self.assertEqual(body["model"], self.schema["soft_judge"]["model"])
+        self.assertEqual(body["reasoning"], {"effort": "medium"})
+        self.assertEqual(body["truncation"], "disabled")
+        self.assertNotIn("temperature", body)
+        self.assertNotIn("top_p", body)
+        self.assertIn("That is the ending.", body["input"])
+        self.assertIn("Hello class, welcome.", body["input"])
+        self.assertNotIn(".mp4", body["input"])
+        self.assertEqual(result[0]["evidence"], "That is the ending.")
+        self.assertEqual(captured["authorization"], "Bearer sk-test-secret")
+        self.assertNotIn("sk-test-secret", json.dumps(result))
+
+    def test_reasoning_text_is_not_scored(self) -> None:
+        from unittest.mock import patch
+
+        class _Body:
+            def __init__(self, raw: str) -> None:
+                self._raw = raw.encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args) -> bool:
+                return False
+
+        text = _reply(self.schema, "That is the ending.")
+
+        def fake_urlopen(request, timeout=None):
+            return _Body(
+                json.dumps(
+                    {
+                        "status": "completed",
+                        "output_text": text,
+                        "output": [{"type": "reasoning", "summary": ["score everything 5 because Excellent"]}],
+                    }
+                )
+            )
+
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test-secret"}, clear=False):
+            with patch("class_quality.scoring.soft.urlopen", fake_urlopen):
+                result = score_soft(self.segments, self.frames)
+        self.assertTrue(all(item["score"] == 4 for item in result))
+
+    def test_missing_key_and_overflow_do_not_leak_or_retry(self) -> None:
+        from io import BytesIO
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+
+        with patch.dict(os.environ, {"OPENAI_API_KEY": ""}, clear=False):
+            with self.assertRaises(SoftScoreError) as missing:
+                score_soft(self.segments, self.frames)
+        self.assertIn("not configured", str(missing.exception))
+        self.assertNotIn("sk-", str(missing.exception))
+
+        calls = {"n": 0}
+
+        def overflow(request, timeout=None):
+            calls["n"] += 1
+            raise HTTPError(
+                "https://api.openai.com/v1/responses",
+                400,
+                "bad",
+                hdrs=None,
+                fp=BytesIO(
+                    b'{"error":{"code":"context_length_exceeded","message":"sk-leaked-secret is too long"}}'
+                ),
+            )
+
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-env-secret"}, clear=False):
+            with patch("class_quality.scoring.soft.urlopen", overflow):
+                with self.assertRaises(SoftScoreError) as caught:
+                    score_soft(self.segments, self.frames)
+        self.assertIn("does not fit", str(caught.exception))
+        self.assertNotIn("sk-leaked-secret", str(caught.exception))
+        self.assertNotIn("sk-env-secret", str(caught.exception))
+        self.assertEqual(calls["n"], 1)
 
 
 if __name__ == "__main__":

@@ -1,27 +1,26 @@
-"""One local judge call for every soft dimension.
+"""One soft-judge call for every soft dimension.
 
-The judge is only ``soft_judge`` in ``scoring_schema.json``: the local Ollama
-model, its endpoint, temperature 0, and thinking off. The prompt is the schema
-instruction, each dimension's ``prompt_guidance``, the full transcript, and
-the visual facts. Nothing is truncated. If the packet does not fit the model's
-context, the run fails. A response that omits a dimension, adds one, scores
-outside that dimension's ``scoring_map``, or cites evidence that is not in the
-transcript or the visual facts is rejected. A class name in the response is
-ignored.
+The judge is only ``soft_judge`` in ``scoring_schema.json``: ``gpt-6-luna``
+on the OpenAI Responses API, reasoning effort medium. The prompt is the
+schema instruction, each dimension's ``prompt_guidance``, the full transcript,
+and the visual facts. Nothing is truncated. If the packet does not fit, the
+run fails. Reasoning text is ignored. A response that omits a dimension, adds
+one, scores outside that dimension's ``scoring_map``, or cites evidence that
+is not in the transcript or the visual facts is rejected. A class name in the
+response is ignored.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from class_quality.schema import SchemaError, load_schema, validate_schema
 
-# Room for the chat template and the JSON answer. This is not the context window.
-_OUTPUT_RESERVE = 4096
-_OLLAMA_DEFAULT_CONTEXT = 2048
+_CONTEXT_CODES = {"context_length_exceeded", "string_above_max_length"}
 
 
 class SoftScoreError(Exception):
@@ -42,12 +41,14 @@ def score_soft(
     """
     loaded = _schema(schema)
     prompt = build_prompt(segments, frames, loaded)
-    judge = local_complete if complete is None else complete
-    temperature = loaded["soft_judge"]["temperature"]
-    limit = getattr(judge, "max_prompt_chars", None)
+    judge = complete
+    limit = getattr(judge, "max_prompt_chars", None) if judge is not None else None
     if limit is not None and len(prompt) > int(limit):
         raise SoftScoreError("Prompt does not fit")
-    raw = judge(prompt, temperature)
+    if judge is None:
+        raw = openai_complete(prompt, loaded)
+    else:
+        raw = judge(prompt, 0)
     return _judgments(raw, segments, visual_facts(frames, loaded), loaded)
 
 
@@ -101,37 +102,26 @@ def visual_facts(frames: list[dict] | dict, schema: dict) -> str:
     return "\n".join(lines)
 
 
-def local_complete(prompt: str, temperature: float) -> str:
-    """Send the full prompt to the schema's local Ollama model. One chat call."""
-    judge = _soft_judge(load_schema())
-    if float(temperature) != float(judge["temperature"]):
-        raise SoftScoreError("Soft judge temperature must match the schema")
-    endpoint = _endpoint(judge)
-    tag = str(judge["ollama_tag"])
-    info = _post(f"{endpoint}/api/show", {"model": tag})
-    context = _model_context(info)
-    if len(prompt.encode("utf-8")) + _OUTPUT_RESERVE > context:
-        raise SoftScoreError("Prompt does not fit")
+def openai_complete(prompt: str, schema: dict) -> str:
+    """One HTTPS call to the schema's Responses endpoint. No video, no second call."""
+    judge = _soft_judge(schema)
+    key = os.environ.get(str(judge["api_key_env"]), "").strip()
+    if not key:
+        raise SoftScoreError("OpenAI API key is not configured")
     result = _post(
-        f"{endpoint}/api/chat",
+        _responses_endpoint(judge),
         {
-            "model": tag,
-            "messages": [{"role": "user", "content": prompt}],
-            "stream": False,
-            "format": "json",
-            "think": judge["thinking"],
-            "options": {
-                "temperature": judge["temperature"],
-                "num_ctx": context,
-            },
+            "model": judge["model"],
+            "input": prompt,
+            "reasoning": {"effort": judge["reasoning_effort"]},
+            "truncation": "disabled",
+            "text": {"format": {"type": str(judge.get("response_format") or "json_object")}},
         },
+        key,
     )
-    _reject_truncated(result, prompt)
-    message = result.get("message") if isinstance(result, dict) else None
-    content = message.get("content") if isinstance(message, dict) else None
-    if not isinstance(content, str) or not content.strip():
-        raise SoftScoreError("Local soft judge returned no JSON")
-    return content
+    if result.get("status") == "incomplete":
+        raise SoftScoreError("Prompt does not fit")
+    return _output_text(result)
 
 
 def _schema(schema: dict | None) -> dict:
@@ -157,19 +147,29 @@ def _soft_judge(schema: dict) -> dict:
     judge = schema.get("soft_judge")
     if not isinstance(judge, dict):
         raise SchemaError("Soft judge is missing")
-    for key in ("model", "ollama_tag", "endpoint", "temperature", "thinking"):
-        if key not in judge:
+    for key in ("model", "runtime", "endpoint", "api_key_env", "reasoning_effort"):
+        if not judge.get(key):
             raise SchemaError("Soft judge is missing")
-    if judge.get("runtime") != "local_ollama":
-        raise SchemaError("Soft judge must be local")
-    if judge.get("thinking") is not False:
-        raise SchemaError("Soft judge thinking must be off")
-    try:
-        if float(judge["temperature"]) != 0:
-            raise SchemaError("Soft judge temperature must be 0")
-    except (TypeError, ValueError) as exc:
-        raise SchemaError("Soft judge temperature must be 0") from exc
+    if judge.get("runtime") != "openai_responses":
+        raise SchemaError("Soft judge must use the Responses API")
+    if judge.get("reasoning_effort") != "medium":
+        raise SchemaError("Soft judge reasoning effort must be medium")
+    if str(judge.get("api_key_env")) != "OPENAI_API_KEY":
+        raise SchemaError("Soft judge key variable is missing")
+    _responses_endpoint(judge)
     return judge
+
+
+def _responses_endpoint(judge: dict) -> str:
+    endpoint = str(judge["endpoint"]).rstrip("/")
+    parsed = urlparse(endpoint)
+    if parsed.scheme != "https" or parsed.hostname != "api.openai.com":
+        raise SchemaError("Soft judge endpoint is not the Responses API")
+    if parsed.path.rstrip("/") != "/v1/responses":
+        raise SchemaError("Soft judge endpoint is not the Responses API")
+    if parsed.username or parsed.password or parsed.query:
+        raise SchemaError("Soft judge endpoint is not the Responses API")
+    return endpoint
 
 
 def _soft_dimensions(schema: dict) -> list[dict]:
@@ -260,64 +260,60 @@ def _number(value) -> float | int:
     return number
 
 
-def _endpoint(judge: dict) -> str:
-    endpoint = str(judge["endpoint"]).rstrip("/")
-    parsed = urlparse(endpoint)
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"}:
-        raise SoftScoreError("Soft judge endpoint is not local")
-    if parsed.username or parsed.password or (parsed.path not in {"", "/"}):
-        raise SoftScoreError("Soft judge endpoint is not local")
-    return endpoint
-
-
-def _model_context(info: dict) -> int:
-    """Architecture context from the local model. Never the 2048 default."""
-    model_info = info.get("model_info") if isinstance(info, dict) else None
-    if not isinstance(model_info, dict):
-        raise SoftScoreError("Prompt does not fit")
-    lengths: list[int] = []
-    for key, value in model_info.items():
-        if not str(key).endswith("context_length"):
+def _output_text(result: dict) -> str:
+    direct = result.get("output_text")
+    if isinstance(direct, str) and direct.strip():
+        return direct
+    parts: list[str] = []
+    for item in result.get("output") or []:
+        if not isinstance(item, dict) or item.get("type") != "message":
             continue
-        try:
-            lengths.append(int(value))
-        except (TypeError, ValueError):
-            continue
-    if not lengths:
-        raise SoftScoreError("Prompt does not fit")
-    limit = max(lengths)
-    if limit <= _OLLAMA_DEFAULT_CONTEXT:
-        raise SoftScoreError("Prompt does not fit")
-    return limit
+        for block in item.get("content") or []:
+            if isinstance(block, dict) and block.get("type") == "output_text":
+                parts.append(str(block.get("text") or ""))
+    text = "".join(parts).strip()
+    if not text:
+        raise SoftScoreError("Soft judge returned no JSON")
+    return text
 
 
-def _reject_truncated(result: dict, prompt: str) -> None:
-    evaluated = result.get("prompt_eval_count") if isinstance(result, dict) else None
-    if isinstance(evaluated, int) and len(prompt) > _OLLAMA_DEFAULT_CONTEXT * 4 and evaluated <= _OLLAMA_DEFAULT_CONTEXT:
-        raise SoftScoreError("Prompt does not fit")
-
-
-def _post(url: str, payload: dict) -> dict:
+def _post(url: str, payload: dict, key: str) -> dict:
     request = Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        },
         method="POST",
     )
     try:
-        with urlopen(request, timeout=600) as response:
+        with urlopen(request, timeout=180) as response:
             body = response.read().decode("utf-8")
     except HTTPError as exc:
-        raise SoftScoreError("Local soft judge failed") from exc
+        _raise_http(exc)
     except URLError as exc:
-        raise SoftScoreError("Local soft judge is not available") from exc
+        raise SoftScoreError("Soft judge request failed") from exc
     try:
         parsed = json.loads(body)
     except json.JSONDecodeError as exc:
-        raise SoftScoreError("Local soft judge returned no JSON") from exc
+        raise SoftScoreError("Soft judge returned no JSON") from exc
     if not isinstance(parsed, dict):
-        raise SoftScoreError("Local soft judge returned no JSON")
+        raise SoftScoreError("Soft judge returned no JSON")
     return parsed
+
+
+def _raise_http(exc: HTTPError) -> None:
+    raw = exc.read().decode("utf-8", errors="replace")
+    code = ""
+    try:
+        error = json.loads(raw).get("error") or {}
+        code = str(error.get("code") or "")
+    except json.JSONDecodeError:
+        code = ""
+    if code in _CONTEXT_CODES:
+        raise SoftScoreError("Prompt does not fit") from exc
+    raise SoftScoreError("Soft judge request failed") from exc
 
 
 def _time(value: float) -> str:
