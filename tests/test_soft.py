@@ -202,6 +202,33 @@ class SoftJudgeTest(unittest.TestCase):
             score_soft(self.segments, self.frames, complete=self._complete(json.dumps(empty)))
         self.assertIn("evidence is missing", str(caught.exception))
 
+    def test_quote_matches_despite_punctuation_or_a_timestamp(self) -> None:
+        stamped = json.loads(_reply(self.schema, "That is the ending."))
+        for body in stamped.values():
+            body["evidence"] = "[90-95] That is the ending."
+        result = score_soft(self.segments, self.frames, complete=self._complete(json.dumps(stamped)))
+        self.assertIn("That is the ending.", result[0]["evidence"])
+
+        punctuated = json.loads(_reply(self.schema, "That is the ending."))
+        for body in punctuated.values():
+            body["evidence"] = "That is the ending!"
+        result = score_soft(self.segments, self.frames, complete=self._complete(json.dumps(punctuated)))
+        self.assertIn("That is the ending", result[0]["evidence"])
+
+        wrapped = json.loads(_reply(self.schema, "That is the ending."))
+        for body in wrapped.values():
+            body["evidence"] = "The teacher closed with: That is the ending, and then smiled."
+        result = score_soft(self.segments, self.frames, complete=self._complete(json.dumps(wrapped)))
+        self.assertIn("That is the ending", result[0]["evidence"])
+
+        invented = json.loads(_reply(self.schema, "That is the ending."))
+        for body in invented.values():
+            body["evidence"] = "The teacher was wonderful and inspiring."
+        with self.assertRaises(SoftScoreError) as caught:
+            score_soft(self.segments, self.frames, complete=self._complete(json.dumps(invented)))
+        self.assertIn("not in the transcript or the visual notes", str(caught.exception))
+        self.assertIn("structure", str(caught.exception))
+
     def test_sample_frames_dict_uses_every_frame(self) -> None:
         wrapped = {"frames": self.frames, "duration_seconds": 100}
         facts = visual_facts(wrapped, self.schema)
