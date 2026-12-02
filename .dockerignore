@@ -1,0 +1,16 @@
+.git
+.venv
+venv
+.env
+.env.*
+!.env.example
+__pycache__
+*.py[cod]
+*.mp4
+*.webm
+*.mkv
+*.mov
+*.avi
+*.wav
+*.mp3
+data/recordings
