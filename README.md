@@ -21,7 +21,7 @@ Local visual labels are `sample_frames` in `src/class_quality/visual/frames.py`.
 
 Hard scores are `score_hard` in `src/class_quality/scoring/hard.py`. Homework phrases count anywhere. Homework single words count only in the close, the longer of the two windows described in the schema. Visual points come from the schema bands for how many signals are a majority. The function does not score soft dimensions, call a model, or assign a class.
 
-Soft scores are `score_soft` in `src/class_quality/scoring/soft.py`. One local call scores every soft dimension. The prompt is the schema instruction, each `prompt_guidance`, the full transcript, and the visual facts. It is not shortened. The judge is `soft_judge` in `scoring_schema.json`: Ollama tag `qwen3.6:35b` at `http://127.0.0.1:11434`, temperature 0, thinking off. If the packet does not fit the model's context, the run fails. No hosted API. Pull that tag with Ollama before you press Process. If it is not running, the page shows the error and does not invent a class.
+Soft scores are `score_soft` in `src/class_quality/scoring/soft.py`. One call scores every soft dimension. The prompt is the schema instruction, each `prompt_guidance`, the full transcript, and the visual facts. It is not shortened. The judge is `soft_judge` in `scoring_schema.json`: `gpt-6-luna` at `https://api.openai.com/v1/responses`, reasoning effort `medium`. The request does not send temperature or `top_p`. Set `OPENAI_API_KEY` in the environment. Do not put the key in the repo, the page, or an error. The raw video is not sent. Do not call Ollama at `http://127.0.0.1:11434`. If the packet does not fit, the run fails. If the key is missing, the page shows the error and does not invent a class.
 
 The class is `aggregate` in `src/class_quality/scoring/aggregate.py`. It adds the dimension points, rounds half-up to the schema's decimal places, then applies `class_thresholds` in order. If the cutoff is Excellent and `face_visible` is below `visual_majority_threshold`, the class is capped at the schema's face ceiling and the evidence says so. No frames is not a face majority. A class name from the model is not an input.
 
@@ -37,8 +37,8 @@ Do not commit recordings, transcripts, or `.env` files. The app does not publish
 
 `app.py` plus `requirements.txt` is a Gradio app, which is the layout a Hugging Face Space (`sdk: gradio`) or a similar host runs with `python app.py`. `packages.txt` installs `ffmpeg` on a Space.
 
-- Do not put API keys, tokens, or `.env` in the repo. None are required.
-- The soft judge stays on `http://127.0.0.1:11434`. Do not point it at a hosted model. A machine without that local Ollama model shows an error instead of a class.
+- Do not put API keys, tokens, or `.env` in the repo. Set `OPENAI_API_KEY` in the environment of the machine that runs the app.
+- Do not call Ollama at `http://127.0.0.1:11434`. The soft judge is the Responses API model named in the schema. Whisper and frame labels stay on this machine.
 - Recordings are processed on the machine that runs the app. `share` stays off unless you set a host yourself. The default bind is `127.0.0.1`. A Space can set `GRADIO_SERVER_NAME`.
 - A missing file, a video with no audio, or a model failure is shown on the page. The app does not substitute Average.
 
@@ -53,4 +53,4 @@ Do not commit recordings, transcripts, or `.env` files. The app does not publish
 
 ## Status
 
-TICKET-001 is the Gradio skeleton. TICKET-002 adds local audio extraction and a timestamped transcript. TICKET-003 adds local frame sampling and visual labels. TICKET-004 scores homework and visual production from the schema. TICKET-005 scores the soft dimensions with one local judge call. TICKET-006 adds the rounded total, the class cutoff, and the face-majority ceiling. TICKET-007 packages one evidence bullet per dimension. TICKET-008 runs that pipeline from the upload page. The labelled-recording ranking gate is not implemented.
+TICKET-001 is the Gradio skeleton. TICKET-002 adds local audio extraction and a timestamped transcript. TICKET-003 adds local frame sampling and visual labels. TICKET-004 scores homework and visual production from the schema. TICKET-005 scores the soft dimensions with one local judge call. TICKET-006 adds the rounded total, the class cutoff, and the face-majority ceiling. TICKET-007 packages one evidence bullet per dimension. TICKET-008 runs that pipeline from the upload page. TICKET-010 sends the soft dimensions to the schema's OpenAI judge. The labelled-recording ranking gate is not implemented.
