@@ -10,6 +10,5 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 ENV GRADIO_SERVER_NAME=0.0.0.0
-ENV WHISPER_MODEL=tiny
 
 CMD ["python", "app.py"]
