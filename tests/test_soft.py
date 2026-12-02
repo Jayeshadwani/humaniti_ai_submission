@@ -174,6 +174,34 @@ class SoftJudgeTest(unittest.TestCase):
         self.assertIn("does not fit", str(caught.exception))
         self.assertEqual(complete.calls, [])
 
+    def test_evidence_may_be_a_list_or_a_quote_object(self) -> None:
+        listed = json.loads(_reply(self.schema, "That is the ending."))
+        for body in listed.values():
+            body["evidence"] = ["not in the packet", "That is the ending."]
+        result = score_soft(self.segments, self.frames, complete=self._complete(json.dumps(listed)))
+        self.assertTrue(all(item["evidence"] == "That is the ending." for item in result))
+
+        nested = json.loads(_reply(self.schema, "That is the ending."))
+        for body in nested.values():
+            body["evidence"] = {"quote": "That is the ending."}
+        result = score_soft(self.segments, self.frames, complete=self._complete(json.dumps(nested)))
+        self.assertEqual(result[0]["evidence"], "That is the ending.")
+
+        quoted = json.loads(_reply(self.schema, "That is the ending."))
+        for body in quoted.values():
+            body["evidence"] = None
+            body["observation"] = 'The close used "That is the ending."'
+        result = score_soft(self.segments, self.frames, complete=self._complete(json.dumps(quoted)))
+        self.assertEqual(result[0]["evidence"], "That is the ending.")
+
+        empty = json.loads(_reply(self.schema, "That is the ending."))
+        for body in empty.values():
+            body["evidence"] = None
+            body["observation"] = "The close was warm."
+        with self.assertRaises(SoftScoreError) as caught:
+            score_soft(self.segments, self.frames, complete=self._complete(json.dumps(empty)))
+        self.assertIn("evidence is missing", str(caught.exception))
+
     def test_sample_frames_dict_uses_every_frame(self) -> None:
         wrapped = {"frames": self.frames, "duration_seconds": 100}
         facts = visual_facts(wrapped, self.schema)
