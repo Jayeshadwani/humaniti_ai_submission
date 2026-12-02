@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 import wave
+from email.message import Message
+from io import BytesIO
 from pathlib import Path
 from unittest import mock
+from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -182,6 +187,91 @@ class TranscribeTest(unittest.TestCase):
         with self.assertRaises(TranscriptionError) as caught:
             transcribe(str(Path(self.tmp.name) / "missing.wav"))
         self.assertEqual(str(caught.exception), "Cannot read audio")
+
+
+class _Response:
+    def __init__(self, payload: dict) -> None:
+        self._raw = json.dumps(payload).encode()
+
+    def read(self) -> bytes:
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args) -> bool:
+        return False
+
+
+class WhisperApiTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.audio = str(Path(self.tmp.name) / "clip.wav")
+        with wave.open(self.audio, "w") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(16000)
+            handle.writeframes(b"\x00\x00" * 16000)
+        self.previous = os.environ.get("OPENAI_API_KEY")
+
+    def tearDown(self) -> None:
+        if self.previous is None:
+            os.environ.pop("OPENAI_API_KEY", None)
+        else:
+            os.environ["OPENAI_API_KEY"] = self.previous
+        self.tmp.cleanup()
+
+    def test_sends_compressed_audio_to_the_whisper_api(self) -> None:
+        os.environ["OPENAI_API_KEY"] = "sk-test-secret"
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["url"] = request.full_url
+            captured["header"] = request.get_header("Authorization")
+            captured["body"] = request.data
+            return _Response(
+                {
+                    "text": "Hello class.",
+                    "duration": 1.2,
+                    "segments": [{"start": 0.1, "end": 1.2, "text": " Hello class. "}],
+                }
+            )
+
+        with mock.patch("class_quality.audio.transcribe.urlopen", fake_urlopen):
+            rows = transcribe(self.audio)
+        self.assertEqual(rows, [{"start": 0.1, "end": 1.2, "text": "Hello class."}])
+        self.assertEqual(captured["url"], "https://api.openai.com/v1/audio/transcriptions")
+        self.assertIn(b"whisper-1", captured["body"])
+        self.assertIn(b"verbose_json", captured["body"])
+        self.assertIn(b"name=\"file\"", captured["body"])
+        self.assertNotIn(b"sk-test-secret", captured["body"])
+        self.assertTrue(str(captured["header"]).startswith("Bearer "))
+
+    def test_missing_key_does_not_call_the_api(self) -> None:
+        os.environ.pop("OPENAI_API_KEY", None)
+        with mock.patch("class_quality.audio.transcribe.urlopen") as urlopen:
+            with self.assertRaises(TranscriptionError) as caught:
+                transcribe(self.audio)
+        urlopen.assert_not_called()
+        self.assertEqual(str(caught.exception), "OpenAI API key is not configured")
+
+    def test_rejected_key_is_not_echoed(self) -> None:
+        os.environ["OPENAI_API_KEY"] = "sk-test-secret"
+
+        def fake_urlopen(request, timeout=None):
+            raise HTTPError(
+                request.full_url,
+                401,
+                "no",
+                Message(),
+                BytesIO(b"sk-test-secret"),
+            )
+
+        with mock.patch("class_quality.audio.transcribe.urlopen", fake_urlopen):
+            with self.assertRaises(TranscriptionError) as caught:
+                transcribe(self.audio)
+        self.assertEqual(str(caught.exception), "OpenAI API key was rejected")
+        self.assertNotIn("sk-test-secret", str(caught.exception))
 
 
 if __name__ == "__main__":

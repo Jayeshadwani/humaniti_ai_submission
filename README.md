@@ -60,11 +60,11 @@ python app.py
 
 6. Open the local URL Gradio prints. Upload a recording and press Process. A pasted URL is not downloaded.
 
-If the key is missing, the page says `OpenAI API key is not configured` and does not return a class. Whisper and the frame labels still run on this machine. Only the transcript and the visual facts are sent to the soft judge. The video file is not.
+If the key is missing, the page says `OpenAI API key is not configured` and does not return a class. Transcription uses the OpenAI Whisper API. Frame labels still run on this machine. The video file is not sent. A compressed audio file is sent for transcription, and the transcript plus the visual facts are sent to the soft judge.
 
 Open the local URL that Gradio prints. Upload a class recording and press Process. The page transcribes it, labels frames, scores, and shows the class with one evidence bullet per dimension. A pasted URL is not downloaded. The page does not open a public link.
 
-Local transcription is `extract_audio` and `transcribe` in `src/class_quality/audio/transcribe.py`. It needs `ffmpeg` on `PATH`. Whisper runs on this machine (`faster-whisper`, model `base`, or `WHISPER_MODEL` to choose another size). Weights may download once. Audio is not sent to a hosted API.
+`extract_audio` and `transcribe` live in `src/class_quality/audio/transcribe.py`. `ffmpeg` must be on `PATH`. It writes a local wav, then a 32 kbps mono mp3, and sends that mp3 to `https://api.openai.com/v1/audio/transcriptions` as `whisper-1`. The video file is not sent. Render's free instance has 512 MB of RAM, so Whisper is not loaded on that machine. The same API is used locally. `OPENAI_API_KEY` is required. It is not written into the repo or an error.
 
 Local visual labels are `sample_frames` in `src/class_quality/visual/frames.py`. Frames are taken on `frame_sampling_interval_seconds` from `scoring_schema.json`, across the whole file. A signal is a majority when its rate is at least `visual_majority_threshold` from that file. Face labels use OpenCV YuNet (`face_detection_yunet_2023mar.onnx`) on CPU. Lighting is the face-box luminance. Background is border uniformity. No hosted vision API.
 
@@ -87,7 +87,7 @@ Do not commit recordings, transcripts, or `.env` files. The app does not publish
 `app.py` plus `requirements.txt` is a Gradio app, which is the layout a Hugging Face Space (`sdk: gradio`) or a similar host runs with `python app.py`. `packages.txt` installs `ffmpeg` on a Space.
 
 - Do not put API keys, tokens, or `.env` in the repo. Set `OPENAI_API_KEY` in the environment of the machine that runs the app.
-- Do not call Ollama at `http://127.0.0.1:11434`. The soft judge is the Responses API model named in the schema. Whisper and frame labels stay on this machine.
+- Do not call Ollama at `http://127.0.0.1:11434`. The soft judge is the Responses API model named in the schema. Transcription is the OpenAI Whisper API. Frame labels stay on this machine.
 - Recordings are processed on the machine that runs the app. `share` stays off unless you set a host yourself. The default bind is `127.0.0.1`. A Space can set `GRADIO_SERVER_NAME`.
 - A missing file, a video with no audio, or a model failure is shown on the page. The app does not substitute Average.
 
@@ -95,7 +95,7 @@ Do not commit recordings, transcripts, or `.env` files. The app does not publish
 
 The free Render web service is in [render.yaml](render.yaml). It builds the [Dockerfile](Dockerfile), which installs `ffmpeg`. The page binds to Render's `PORT` only when that variable is set. Locally it still binds to `127.0.0.1`.
 
-The free instance has 512 MB of RAM and sleeps after 15 minutes. `WHISPER_MODEL` is `tiny` there so transcription can fit. Your own machine still uses Whisper `base` unless you set that variable. The first request after sleep takes about a minute, then downloads the tiny Whisper weights again because the disk is wiped.
+The free instance has 512 MB of RAM and sleeps after 15 minutes. Transcription is the OpenAI Whisper API, so the service does not load Whisper weights. Frame labels still run there. The first request after sleep takes about a minute.
 
 Do not put the API key in the repo. In the Render dashboard, set `OPENAI_API_KEY` on the service. A class uploaded there is stored on that machine until it sleeps, and the transcript is sent to OpenAI. Do not use a public URL for a recording you cannot share.
 

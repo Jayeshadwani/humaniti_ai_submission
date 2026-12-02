@@ -10,5 +10,3 @@ services:
         sync: false
       - key: GRADIO_SERVER_NAME
         value: 0.0.0.0
-      - key: WHISPER_MODEL
-        value: tiny

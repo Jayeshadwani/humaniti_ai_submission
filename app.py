@@ -79,7 +79,7 @@ def build_demo() -> gr.Blocks:
         gr.Markdown(
             "# Class quality assessor\n\n"
             "Upload a class recording, then press Process. "
-            "Transcription, frame labels, and the soft judge stay on this machine. "
+            "Transcription uses the OpenAI Whisper API. Frame labels stay on this machine. "
             "A remote URL is not downloaded."
         )
         video = gr.Video(label="Video file", sources=["upload"])
