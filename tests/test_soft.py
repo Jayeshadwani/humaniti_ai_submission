@@ -229,6 +229,24 @@ class SoftJudgeTest(unittest.TestCase):
         self.assertIn("not in the transcript or the visual notes", str(caught.exception))
         self.assertIn("structure", str(caught.exception))
 
+    def test_a_timestamp_inside_the_recording_is_evidence(self) -> None:
+        long_class = [
+            _segment(0, 3, "Hello class, welcome."),
+            _segment(850, 870, "Aarav, what do you think?"),
+        ]
+        inside = json.loads(_reply(self.schema, "Aarav, what do you think?"))
+        for body in inside.values():
+            body["evidence"] = "[853.31-867.15]"
+        result = score_soft(long_class, self.frames, complete=self._complete(json.dumps(inside)))
+        self.assertEqual(result[0]["evidence"], "[853.31-867.15]")
+
+        outside = json.loads(_reply(self.schema, "That is the ending."))
+        for body in outside.values():
+            body["evidence"] = "[853.31-867.15]"
+        with self.assertRaises(SoftScoreError) as caught:
+            score_soft(self.segments, self.frames, complete=self._complete(json.dumps(outside)))
+        self.assertIn("not in the transcript or the visual notes", str(caught.exception))
+
     def test_sample_frames_dict_uses_every_frame(self) -> None:
         wrapped = {"frames": self.frames, "duration_seconds": 100}
         facts = visual_facts(wrapped, self.schema)
