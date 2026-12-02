@@ -13,6 +13,55 @@ pip install -r requirements.txt
 python app.py
 ```
 
+`ffmpeg` must be on `PATH` (`brew install ffmpeg` on a Mac). The soft judge also needs `OPENAI_API_KEY`. The steps are below. Do not commit the key.
+
+## OpenAI key
+
+The key stays on your machine. It is not written into the repo, the page, or an error message.
+
+1. Create a key at [platform.openai.com/api-keys](https://platform.openai.com/api-keys).
+2. In the repo root, copy the example file and put the key on one line. `.env` is gitignored.
+
+```bash
+cp .env.example .env
+```
+
+`.env` then looks like this, with your own key after the equals sign:
+
+```bash
+OPENAI_API_KEY=sk-your-key-here
+```
+
+Quotes are optional. `export OPENAI_API_KEY=...` on that line is also fine. A variable already set in the shell is left as it is.
+
+3. Or skip the file and export it in the same terminal you use to start the app:
+
+```bash
+export OPENAI_API_KEY='sk-your-key-here'
+```
+
+4. Check that it is set without printing it:
+
+```bash
+test -n "$OPENAI_API_KEY" && echo "key is set" || echo "key is missing"
+```
+
+If you used only `.env`, the shell check above stays "missing" until you start the app. The app reads `.env` itself. To check the file without showing the key:
+
+```bash
+grep -q '^OPENAI_API_KEY=.\+' .env && echo "key is in .env" || echo "key is missing"
+```
+
+5. Start the app from the repo root, with the virtualenv active:
+
+```bash
+python app.py
+```
+
+6. Open the local URL Gradio prints. Upload a recording and press Process. A pasted URL is not downloaded.
+
+If the key is missing, the page says `OpenAI API key is not configured` and does not return a class. Whisper and the frame labels still run on this machine. Only the transcript and the visual facts are sent to the soft judge. The video file is not.
+
 Open the local URL that Gradio prints. Upload a class recording and press Process. The page transcribes it, labels frames, scores, and shows the class with one evidence bullet per dimension. A pasted URL is not downloaded. The page does not open a public link.
 
 Local transcription is `extract_audio` and `transcribe` in `src/class_quality/audio/transcribe.py`. It needs `ffmpeg` on `PATH`. Whisper runs on this machine (`faster-whisper`, model `base`, or `WHISPER_MODEL` to choose another size). Weights may download once. Audio is not sent to a hosted API.

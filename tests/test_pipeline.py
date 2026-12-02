@@ -137,7 +137,27 @@ class AppTest(unittest.TestCase):
         with self.assertRaises(gr.Error):
             app.assess(None, "https://example.com/class.mp4", progress=lambda *_a, **_k: None)
 
-    def test_render_names_the_class_and_the_quote(self) -> None:
+    def test_env_file_does_not_override_or_echo_the_key(self) -> None:
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / ".env"
+            path.write_text("OPENAI_API_KEY=sk-from-file\n# comment\nexport OTHER=1\n", encoding="utf-8")
+            previous = os.environ.get("OPENAI_API_KEY")
+            os.environ["OPENAI_API_KEY"] = "sk-already-set"
+            try:
+                app._load_local_env(path)
+                self.assertEqual(os.environ["OPENAI_API_KEY"], "sk-already-set")
+                del os.environ["OPENAI_API_KEY"]
+                app._load_local_env(path)
+                self.assertEqual(os.environ["OPENAI_API_KEY"], "sk-from-file")
+                self.assertEqual(os.environ["OTHER"], "1")
+            finally:
+                os.environ.pop("OTHER", None)
+                if previous is None:
+                    os.environ.pop("OPENAI_API_KEY", None)
+                else:
+                    os.environ["OPENAI_API_KEY"] = previous
         text = render_assessment(_payload())
         self.assertIn("Good", text)
         self.assertIn("72", text)
