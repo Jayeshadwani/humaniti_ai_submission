@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -235,20 +236,23 @@ def _judgments(raw: str, segments: list[dict], facts: str, schema: dict) -> list
 def _evidence_quote(value, observation: str, packet: str, dimension_id: str) -> str:
     """One quote that appears in the packet. A list or a quote object is accepted."""
     candidates = _quote_candidates(value)
-    if not candidates:
-        candidates = [
-            span
-            for span in _quoted_spans(observation)
-            if span.casefold() in packet.casefold()
-        ]
-        if observation.strip().casefold() in packet.casefold():
-            candidates.append(observation.strip())
-    if not candidates:
-        raise SoftScoreError(f"Soft judge evidence is missing for {dimension_id}")
-    for candidate in candidates:
-        if candidate.casefold() in packet.casefold():
-            return candidate
-    raise SoftScoreError("Soft judge evidence is not in the transcript or the visual notes")
+    if candidates:
+        for candidate in candidates:
+            matched = _quote_in_packet(candidate, packet)
+            if matched:
+                return matched
+        preview = " ".join(candidates[0].split())[:120]
+        raise SoftScoreError(
+            "Soft judge evidence is not in the transcript or the visual notes "
+            f"for {dimension_id}: {preview}"
+        )
+    for span in _quoted_spans(observation):
+        matched = _quote_in_packet(span, packet)
+        if matched:
+            return matched
+    if _norm(observation) and _norm(observation) in _norm(packet):
+        return observation.strip()
+    raise SoftScoreError(f"Soft judge evidence is missing for {dimension_id}")
 
 
 def _quote_candidates(value) -> list[str]:
@@ -296,9 +300,41 @@ def _score(value, scoring_map: dict) -> int:
 
 
 def _packet(segments: list[dict], facts: str) -> str:
-    parts = [str(segment.get("text") or "") for segment in segments or []]
-    parts.append(facts)
-    return "\n".join(parts)
+    lines = []
+    for segment in sorted(segments or [], key=lambda item: float(item.get("start") or 0)):
+        text = str(segment.get("text") or "")
+        start = segment.get("start")
+        end = segment.get("end")
+        if start is not None and end is not None:
+            lines.append(f"[{_time(float(start))}-{_time(float(end))}] {text}")
+        if text:
+            lines.append(text)
+    lines.append(facts)
+    return "\n".join(lines)
+
+
+def _quote_in_packet(quote: str, packet: str) -> str | None:
+    """Return the quote if its words appear, in order, in the packet."""
+    source = _norm(packet)
+    if _norm(quote) and _norm(quote) in source:
+        return quote.strip()
+    words = quote.split()
+    for length in range(len(words), 2, -1):
+        for start in range(len(words) - length + 1):
+            chunk = " ".join(words[start : start + length])
+            folded = _norm(chunk)
+            if folded and folded in source:
+                return chunk.strip()
+    return None
+
+
+def _norm(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text).casefold()
+    text = text.replace("_", " ")
+    for mark in ("\u2018", "\u2019", "\u2032"):
+        text = text.replace(mark, "'")
+    text = re.sub(r"[^\w\s']", " ", text, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _number(value) -> float | int:
