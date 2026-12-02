@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -21,6 +22,7 @@ from urllib.request import Request, urlopen
 from class_quality.schema import SchemaError, load_schema, validate_schema
 
 _CONTEXT_CODES = {"context_length_exceeded", "string_above_max_length"}
+_QUOTED = re.compile(r'"([^"\n]+)"|“([^”\n]+)”')
 
 
 class SoftScoreError(Exception):
@@ -61,6 +63,8 @@ def build_prompt(segments: list[dict], frames: list[dict] | dict, schema: dict) 
         "Return one JSON object and nothing else.",
         "Each key must be one of the dimension ids below.",
         'Each value must have integer "score", "observation", and "evidence".',
+        '"evidence" must be one string copied verbatim from the transcript or the visual facts.',
+        "Do not return a list, an object, or an empty string for evidence.",
         "Do not include a class.",
         "",
     ]
@@ -213,23 +217,67 @@ def _judgments(raw: str, segments: list[dict], facts: str, schema: dict) -> list
             raise SoftScoreError("Soft judge returned invalid JSON")
         score = _score(body.get("score"), dimension["scoring_map"])
         observation = body.get("observation")
-        evidence = body.get("evidence")
         if not isinstance(observation, str) or not observation.strip():
             raise SoftScoreError("Soft judge observation is missing")
-        if not isinstance(evidence, str) or not evidence.strip():
-            raise SoftScoreError("Soft judge evidence is missing")
-        if evidence.strip().casefold() not in packet.casefold():
-            raise SoftScoreError("Soft judge evidence is not in the transcript or the visual notes")
+        evidence = _evidence_quote(body.get("evidence"), observation, packet, dimension["id"])
         judgments.append(
             {
                 "dimension": dimension["id"],
                 "score": score,
                 "points": _number(dimension["scoring_map"][str(score)]),
                 "observation": observation.strip(),
-                "evidence": evidence.strip(),
+                "evidence": evidence,
             }
         )
     return judgments
+
+
+def _evidence_quote(value, observation: str, packet: str, dimension_id: str) -> str:
+    """One quote that appears in the packet. A list or a quote object is accepted."""
+    candidates = _quote_candidates(value)
+    if not candidates:
+        candidates = [
+            span
+            for span in _quoted_spans(observation)
+            if span.casefold() in packet.casefold()
+        ]
+        if observation.strip().casefold() in packet.casefold():
+            candidates.append(observation.strip())
+    if not candidates:
+        raise SoftScoreError(f"Soft judge evidence is missing for {dimension_id}")
+    for candidate in candidates:
+        if candidate.casefold() in packet.casefold():
+            return candidate
+    raise SoftScoreError("Soft judge evidence is not in the transcript or the visual notes")
+
+
+def _quote_candidates(value) -> list[str]:
+    if isinstance(value, str):
+        text = value.strip()
+        if len(text) >= 2 and text[0] == text[-1] and text[0] in {'"', "“", "”"}:
+            text = text[1:-1].strip()
+        return [text] if text else []
+    if isinstance(value, list):
+        found: list[str] = []
+        for item in value:
+            found.extend(_quote_candidates(item))
+        return found
+    if isinstance(value, dict):
+        found = []
+        for key in ("evidence", "quote", "text", "citation", "content"):
+            if key in value:
+                found.extend(_quote_candidates(value[key]))
+        return found
+    return []
+
+
+def _quoted_spans(text: str) -> list[str]:
+    spans = []
+    for match in _QUOTED.finditer(text):
+        span = next(group for group in match.groups() if group)
+        if span.strip():
+            spans.append(span.strip())
+    return spans
 
 
 def _score(value, scoring_map: dict) -> int:
