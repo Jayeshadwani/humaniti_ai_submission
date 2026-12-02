@@ -238,7 +238,7 @@ def _evidence_quote(value, observation: str, packet: str, dimension_id: str) -> 
     candidates = _quote_candidates(value)
     if candidates:
         for candidate in candidates:
-            matched = _quote_in_packet(candidate, packet)
+            matched = _quote_in_packet(candidate, packet) or _timestamp_in_recording(candidate, packet)
             if matched:
                 return matched
         preview = " ".join(candidates[0].split())[:120]
@@ -311,6 +311,48 @@ def _packet(segments: list[dict], facts: str) -> str:
             lines.append(text)
     lines.append(facts)
     return "\n".join(lines)
+
+
+def _timestamp_in_recording(quote: str, packet: str) -> str | None:
+    """A timestamp is evidence when it falls inside the recording."""
+    timeline_end = _timeline_end(packet)
+    if timeline_end <= 0:
+        return None
+    text = quote.strip()
+    times = _cited_times(text)
+    if not times or not _is_timestamp_only(text):
+        return None
+    if any(stamp < 0 or stamp > timeline_end + 2 for stamp in times):
+        return None
+    if times[0] > times[-1] + 1:
+        return None
+    return text
+
+
+def _timeline_end(packet: str) -> float:
+    ends = [float(end) for _start, end in re.findall(r"\[(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\]", packet)]
+    return max(ends) if ends else 0.0
+
+
+def _cited_times(text: str) -> list[float]:
+    clocks = []
+    for match in re.finditer(r"(\d{1,2}):(\d{2})(?::(\d{2}))?", text):
+        first = int(match.group(1))
+        second = int(match.group(2))
+        third = match.group(3)
+        if third is None:
+            clocks.append(float(first * 60 + second))
+        else:
+            clocks.append(float(first * 3600 + second * 60 + int(third)))
+    if clocks:
+        return clocks
+    return [float(number) for number in re.findall(r"\d+(?:\.\d+)?", text)]
+
+
+def _is_timestamp_only(text: str) -> bool:
+    leftover = re.sub(r"\d+(?:\.\d+)?", " ", text)
+    leftover = re.sub(r"\b(?:s|sec|secs|second|seconds|at|to|from)\b", " ", leftover, flags=re.IGNORECASE)
+    return re.search(r"[A-Za-z]", leftover) is None
 
 
 def _quote_in_packet(quote: str, packet: str) -> str | None:
