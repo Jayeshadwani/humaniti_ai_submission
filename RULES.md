@@ -34,9 +34,9 @@ The judge may only use the evidence packet. It must not be told the expected cla
 - Recordings of children are confidential.
 - Do not commit video or audio. The gitignore already blocks common media extensions. Do not weaken it.
 - Do not put recordings in a public repo, a public demo, or a public log.
-- Do not send the raw video to a model. Transcription, frame labels, and the soft judge all run locally. No hosted API.
+- Do not send the raw video to a model. Transcription and frame labels run locally. The soft judge is the hosted model named in `scoring_schema.json` `soft_judge`. Send it the transcript and the visual facts only.
 - Send the judge the full transcript. If it does not fit, fail the run. Do not drop the ending.
-- No API keys, tokens, or `.env` files in git.
+- No API keys, tokens, or `.env` files in git. Read `OPENAI_API_KEY` from the environment. Never print it.
 
 There is already a public repo, `Jayeshadwani/ai-powered-class-quality-evaluator`. Do not push recordings or this challenge's media there.
 
@@ -44,7 +44,7 @@ There is already a public repo, `Jayeshadwani/ai-powered-class-quality-evaluator
 
 - Python 3.11.
 - UI is Gradio unless the PM agrees otherwise. Streamlit is the only alternative.
-- Whisper, frame labels, and the soft judge run locally. One soft call, temperature 0, JSON only, full transcript.
+- Whisper and frame labels run locally. The soft judge is one Responses API call to the model in `soft_judge`, reasoning effort `medium`, JSON only, full transcript. Do not send temperature or `top_p`.
 - Round the total half-up to two decimals, then apply cutoffs. If the face is not a majority, cap Excellent at Good.
 - The displayed class comes only from that calculation.
 - Reject a soft evidence quote that is not in the transcript or the visual notes.

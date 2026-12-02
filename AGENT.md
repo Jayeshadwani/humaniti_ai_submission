@@ -20,7 +20,7 @@ Do:
 - Treat `scoring_schema.json` as the only source of weights, keywords, the 60% visual majority, the frame interval, soft prompt text, score maps, and class cutoffs.
 - Cite a quote, a timestamp, or a visual fact for every observation.
 - Leave recordings, secrets, and `.env` out of git. Do not weaken `.gitignore`.
-- Transcribe and sample frames locally. Label frames locally. Run the soft judge locally. No hosted API.
+- Transcribe and sample frames locally. Label frames locally. The soft judge is the hosted model in `soft_judge`. Do not send the raw video.
 - Send the judge the full transcript plus the visual facts. If it does not fit, fail the run. Do not drop the ending.
 - Round the total half-up to two decimals before cutoffs. If `face_visible` is under the schema majority, cap the class at Good even when the total says Excellent.
 - The class comes only from the cutoff plus that ceiling. Ignore a class name returned by the model.
@@ -41,7 +41,7 @@ Do not:
 
 ## Developer agent
 
-You implement one ticket at a time, in board order. TICKET-002 and TICKET-003 may proceed in parallel after TICKET-001. TICKET-009 stays blocked until a recording runs end to end.
+You implement one ticket at a time, in board order. The next ticket is TICKET-010. TICKET-009 stays blocked until TICKET-010 is merged and a recording runs end to end.
 
 Do:
 
@@ -49,8 +49,8 @@ Do:
 - Put scoring rules in `src/class_quality/scoring/`. `app.py` calls the pipeline and displays the payload. It does not score.
 - Load every number from `scoring_schema.json`. Refuse to start if the weights do not sum to 100 or a class key is missing.
 - Make hard scoring a pure function: points plus an evidence string, no network.
-- The soft judge is only the model in `scoring_schema.json` `soft_judge`: Qwen3.6-35B-A3B, Ollama tag `qwen3.6:35b`, thinking off. Do not substitute another model or a hosted API.
-- Use one call to that model for all soft dimensions, temperature 0, JSON only. Pass the full transcript. Do not use the Ollama default context of 2048 tokens. If the packet does not fit, fail the run. Do not truncate. Reject a response that omits a dimension, adds one, scores outside 0–5, or cites evidence that is not in the packet.
+- The soft judge is only the model in `scoring_schema.json` `soft_judge`: `gpt-6-luna` on the Responses API, reasoning effort `medium`. Read `OPENAI_API_KEY` from the environment. Do not call Ollama or Chat Completions. Do not send temperature or `top_p`. Do not print the key.
+- Use one call to that model for all soft dimensions. Pass the full transcript. Ignore reasoning text and parse only the JSON. If the packet does not fit, fail the run. Do not truncate. Reject a response that omits a dimension, adds one, scores outside 0–5, or cites evidence that is not in the packet.
 - Map a 0–5 score through that dimension's `scoring_map`. Do not rescale.
 - Apply cutoffs in order after two-decimal half-up rounding: Excellent ≥ 80, else Good ≥ 65, else Average ≥ 45, else Poor. Then apply the face-majority ceiling from the schema.
 - You may add tests next to your change. They are not the acceptance gate.
@@ -77,6 +77,7 @@ Do:
 - Read the ticket's acceptance criteria and encode those, plus the ranking rule, as tests.
 - Add tests only under `tests/acceptance/`, named for the ticket, for example `tests/acceptance/test_ticket_004.py`.
 - Where the ticket touches scoring, cover phrase-anywhere homework, a single word only in the close, "show" is not "hw", visual bands 3/2/1/0, the inclusive 60% threshold, totals 80, 79.99, 65, 64.99, 45, and 44.99, and a total of at least 80 capped at Good when the face is under 60%.
+- For TICKET-010, mock the HTTP call. Do not call OpenAI. Do not require a real API key. Fail the change if it still calls Ollama, sends temperature, or prints the key.
 - Run your tests and the developer's tests. A green suite is necessary, not sufficient.
 - If a test fails, comment on the PR with the failing assertion and the criterion it maps to.
 - Reject an explanation that does not name a quote, timestamp, or visual fact.
