@@ -91,6 +91,20 @@ Do not commit recordings, transcripts, or `.env` files. The app does not publish
 - Recordings are processed on the machine that runs the app. `share` stays off unless you set a host yourself. The default bind is `127.0.0.1`. A Space can set `GRADIO_SERVER_NAME`.
 - A missing file, a video with no audio, or a model failure is shown on the page. The app does not substitute Average.
 
+## Render
+
+The free Render web service is in [render.yaml](render.yaml). It builds the [Dockerfile](Dockerfile), which installs `ffmpeg`. The page binds to Render's `PORT` only when that variable is set. Locally it still binds to `127.0.0.1`.
+
+The free instance has 512 MB of RAM and sleeps after 15 minutes. `WHISPER_MODEL` is `tiny` there so transcription can fit. Your own machine still uses Whisper `base` unless you set that variable. The first request after sleep takes about a minute, then downloads the tiny Whisper weights again because the disk is wiped.
+
+Do not put the API key in the repo. In the Render dashboard, set `OPENAI_API_KEY` on the service. A class uploaded there is stored on that machine until it sleeps, and the transcript is sent to OpenAI. Do not use a public URL for a recording you cannot share.
+
+1. Push this branch, or merge it, so GitHub has `render.yaml`.
+2. In [the Render dashboard](https://dashboard.render.com), choose **New**, then **Blueprint**.
+3. Connect `Jayeshadwani/humaniti_ai_submission` and select this repo.
+4. When Render asks for `OPENAI_API_KEY`, paste the key there. Do not commit it.
+5. Deploy. The service URL is the Gradio page. `share` stays off.
+
 ## Read in this order
 
 1. [AGENT.md](AGENT.md) — what the developer agent and the tester agent may and may not do

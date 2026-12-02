@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: class-quality-assessor
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GRADIO_SERVER_NAME
+        value: 0.0.0.0
+      - key: WHISPER_MODEL
+        value: tiny

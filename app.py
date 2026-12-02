@@ -94,8 +94,10 @@ def build_demo() -> gr.Blocks:
 
 
 def main() -> None:
+    raw_port = os.environ.get("PORT", "").strip()
+    port = int(raw_port) if raw_port else 7860
     host = os.environ.get("GRADIO_SERVER_NAME", "127.0.0.1")
-    build_demo().launch(share=False, server_name=host)
+    build_demo().launch(share=False, server_name=host, server_port=port)
 
 
 def _video_path(value) -> str | None:
