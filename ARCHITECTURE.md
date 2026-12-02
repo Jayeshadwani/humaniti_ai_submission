@@ -9,7 +9,7 @@ This document is the design. It is not an implementation. The developer writes t
 Hybrid scoring.
 
 - Hard signals are facts a program can check. Homework is yes or no, under the phrase and close-window rules in the schema. Background, face, and lighting each count only when present on at least 60% of frames sampled uniformly across the whole class.
-- Soft signals are teaching quality and need one hosted model, `gpt-4o-mini`: structure, individual interaction, rapport and energy, how many children were included, supporting materials.
+- Soft signals are teaching quality and need one hosted model, `gpt-6-luna` at reasoning effort `medium`: structure, individual interaction, rapport and energy, how many children were included, supporting materials.
 - One weighted total, rounded half-up to two decimals, then fixed cutoffs. If the face is not a majority, the result cannot be Excellent and is capped at Good.
 - On the labelled recordings, the final classes must rank Excellent above Good, above Average, above Poor. That order is a submit gate. The written feedback sheet is not ground truth.
 
@@ -24,7 +24,7 @@ flowchart LR
   frames[Uniform local frame sample]
   vision[Local visual labels per frame]
   hard[Hard score from schema]
-  judge[gpt-4o-mini on the full transcript]
+  judge[gpt-6-luna on the full transcript]
   total[Rounded total, cutoff, face ceiling]
   out[Class plus specific observations]
 
@@ -38,7 +38,7 @@ flowchart LR
   judge --> total --> out
 ```
 
-Audio extraction, transcription, frame grabs, and visual labels stay on the machine that runs the app. The soft judge is `gpt-4o-mini` at `https://api.openai.com/v1/chat/completions`. The key is `OPENAI_API_KEY` from the environment. Do not call Ollama. The judge receives the full transcript plus the visual facts, not the raw video. If that does not fit, fail the run. Do not drop the ending.
+Audio extraction, transcription, frame grabs, and visual labels stay on the machine that runs the app. The soft judge is `gpt-6-luna` at `https://api.openai.com/v1/responses`, with reasoning effort `medium`. Do not send temperature or `top_p`. The key is `OPENAI_API_KEY` from the environment. Do not call Ollama or Chat Completions. The judge receives the full transcript plus the visual facts, not the raw video. If that does not fit, fail the run. Do not drop the ending.
 
 ## Modules the developer must create
 
@@ -53,7 +53,7 @@ src/class_quality/
   audio/transcribe.py          Video to timestamped transcript. Local Whisper.
   visual/frames.py             Sample frames uniformly, then label background, face, lighting locally.
   scoring/hard.py              Homework and visual production only.
-  scoring/soft.py              Build the judge prompt, call gpt-4o-mini once, parse 0–5 scores.
+  scoring/soft.py              Build the judge prompt, call gpt-6-luna once, parse 0–5 scores.
   scoring/aggregate.py         Round, apply cutoffs, then the face ceiling.
 tickets/                       Already written. Do not renumber.
 scoring_schema.json            Already written. Source of truth for every number.
@@ -64,7 +64,7 @@ scoring_schema.json            Already written. Source of truth for every number
 | `audio/transcribe.py` | Audio extract, timestamped text | Score anything, call a vision model |
 | `visual/frames.py` | Frame times across the whole class, three yes/no labels per frame, majority rates | Decide the class, call a hosted API |
 | `scoring/hard.py` | Homework points, visual points, the sentence of evidence for each | Call a model, read weights from anywhere but the schema |
-| `scoring/soft.py` | One prompt to gpt-4o-mini, one response, five integer scores plus a quote each | Override a hard score, see the raw video, drop the end of the transcript, call Ollama or another model |
+| `scoring/soft.py` | One Responses API prompt to gpt-6-luna, one response, five integer scores plus a quote each | Override a hard score, see the raw video, drop the end of the transcript, call Ollama or another model, send temperature |
 | `scoring/aggregate.py` | Rounded total, class id, face ceiling | Re-interpret the transcript, trust a class name from the model |
 | `pipeline.py` | Order of stages, final payload | Hide a failure by inventing a score |
 | `app.py` | Upload, progress, showing the payload | Duplicate rules |
